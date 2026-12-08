@@ -58,13 +58,18 @@ html[data-components=glass] #settingsDialog>.line:first-child{background:var(--g
 /* Scene artwork is independent of the weather overlay. */
 :root{--atlas-winter-scene:url("data:image/webp;base64,__ATLAS_WINTER_SCENE__")}
 :root{--atlas-interstellar-scene:url("data:image/webp;base64,__ATLAS_INTERSTELLAR_SCENE__")}
+:root{--atlas-interstellar-warp:url("data:image/svg+xml;base64,__ATLAS_INTERSTELLAR_WARP__")}
 html[data-atlas-theme=interstellar] .atlas-home .head{background:#050608}
 html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;background:var(--atlas-interstellar-scene) no-repeat center/contain;mix-blend-mode:lighten;mask-image:linear-gradient(90deg,transparent,#000 18%,#000 84%,transparent)}
+html[data-atlas-theme=interstellar][data-interstellar-warp=true] .atlas-home .head::after{content:'';position:absolute;z-index:-2;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;pointer-events:none;background:var(--atlas-interstellar-warp) no-repeat center/100% 100%;opacity:1;transform-origin:52% 50%;animation:atlas-space-warp 64s linear infinite}
+@keyframes atlas-space-warp{from{transform:rotate(-14deg) scale(1.18)}to{transform:rotate(346deg) scale(1.18)}}
+@media(prefers-reduced-motion:reduce){html[data-atlas-theme=interstellar] .atlas-home .head::after{animation:none!important}}
+html[data-appearance-paused=true] .atlas-home .head::after{animation-play-state:paused!important}
 html[data-atlas-theme=interstellar] .atlas-home .head .page-name{text-shadow:0 2px 16px #0009}
 @media(min-width:701px){html[data-atlas-theme=interstellar] .atlas-home .head .right{position:absolute;right:24px;top:14px}}
 html[data-atlas-theme=mars] .atlas-home .head{background:#14283c}
 html[data-atlas-theme=mars] .atlas-home .head::before{display:block;inset:0;background:linear-gradient(90deg,rgba(9,18,31,.28),transparent 60%),var(--atlas-winter-scene) no-repeat center 52%/cover;mask-image:none}
 html[data-atlas-theme=mars] .atlas-home .head .page-name{text-shadow:0 2px 16px #081a35a6}
 .atlas-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
-@media(max-width:700px){html[data-atlas-theme=interstellar] .atlas-home .head{min-height:300px}html[data-atlas-theme=interstellar] .atlas-home .head::before{top:auto;right:16px;bottom:0;height:55%}}
+@media(max-width:700px){html[data-atlas-theme=interstellar] .atlas-home .head{min-height:300px}html[data-atlas-theme=interstellar] .atlas-home .head::before,html[data-atlas-theme=interstellar][data-interstellar-warp=true] .atlas-home .head::after{top:auto;right:16px;bottom:0;height:55%}}
 @media(max-width:700px){#settingsDialog{padding:18px}.skin-options{gap:10px}.skin-preview{height:54px}.skin-option-label{font-size:12px;margin-inline:4px}.skin-option-body>small{font-size:10px;margin-inline:4px}#settingsDialog>.line:first-child{top:-18px;margin:-18px -18px 0;padding:18px}html[data-atlas-theme=mars] .atlas-home .head::before{background-image:linear-gradient(180deg,rgba(9,18,31,.65),rgba(9,18,31,.08) 72%),var(--atlas-winter-scene);background-position:center,78% top;background-size:auto,auto 135%}}

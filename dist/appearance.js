@@ -38,13 +38,14 @@
     state.skyCity = Object.hasOwn(cities, city) ? city : 'beijing';
     state.snowMotion = read('h800-snow-motion', 'true') !== 'false';
     state.snowSettle = read('h800-snow-settle', 'true') !== 'false';
+    state.interstellarWarp = read('h800-interstellar-warp', 'true') !== 'false';
   }
   function save(key, value) {
     try { localStorage.setItem(key, String(value)); }
     catch { document.getElementById('appearanceStorage').textContent = '当前浏览器无法保存，选择仅在此页面生效。'; }
   }
   const host = document.getElementById('skinCategories');
-  host.innerHTML = groups.map((group, i) => `<fieldset class="skin-group"><legend><span>0${i + 1}</span>${group.label}</legend><div class="skin-options">${group.options.map(([value, label, detail, preview]) => `<label class="skin-choice"><input type="radio" name="${group.id}" value="${value}"><span class="skin-option-body"><span class="skin-preview preview-${preview}" aria-hidden="true"><i></i></span><span class="skin-option-label">${label}<span class="skin-check" aria-hidden="true">✓</span></span><small>${detail}</small></span></label>`).join('')}</div>${group.id === 'skin' ? '<div class="skin-extra" id="skyCityRow" hidden><label for="skyCity">观星城市</label><select id="skyCity" class="theme" aria-describedby="skyNote"></select><p id="skyNote">朝北仰望，白天星光渐隐，夜晚显现。不含天气与光污染。</p></div>' : group.id === 'weather' ? '<div class="skin-extra snow-options" id="snowOptions" hidden><label><input type="checkbox" id="snowMotion">飘雪动画</label><label><input type="checkbox" id="snowSettle">组件积雪</label><button type="button" class="link" id="snowClear">清除积雪</button><p id="snowMotionNote">雪在表面逐渐堆积、压实并向内沉积，菜单与操作区域保持清晰。</p></div>' : ''}</fieldset>`).join('');
+  host.innerHTML = groups.map((group, i) => `<fieldset class="skin-group"><legend><span>0${i + 1}</span>${group.label}</legend><div class="skin-options">${group.options.map(([value, label, detail, preview]) => `<label class="skin-choice"><input type="radio" name="${group.id}" value="${value}"><span class="skin-option-body"><span class="skin-preview preview-${preview}" aria-hidden="true"><i></i></span><span class="skin-option-label">${label}<span class="skin-check" aria-hidden="true">✓</span></span><small>${detail}</small></span></label>`).join('')}</div>${group.id === 'skin' ? '<div class="skin-extra" id="skyCityRow" hidden><label for="skyCity">观星城市</label><select id="skyCity" class="theme" aria-describedby="skyNote"></select><p id="skyNote">朝北仰望，白天星光渐隐，夜晚显现。不含天气与光污染。</p></div>' : group.id === 'atlasTheme' ? '<div class="skin-extra snow-options" id="interstellarOptions" hidden><label><input type="checkbox" id="interstellarWarp">空间扭曲</label><p id="warpNote"></p></div>' : group.id === 'weather' ? '<div class="skin-extra snow-options" id="snowOptions" hidden><label><input type="checkbox" id="snowMotion">飘雪动画</label><label><input type="checkbox" id="snowSettle">组件积雪</label><button type="button" class="link" id="snowClear">清除积雪</button><p id="snowMotionNote">雪在表面逐渐堆积、压实并向内沉积，菜单与操作区域保持清晰。</p></div>' : ''}</fieldset>`).join('');
   const citySelect = document.getElementById('skyCity');
   for (const [value, [name]] of Object.entries(cities)) citySelect.add(new Option(name, value));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -56,11 +57,15 @@
     root.dataset.skyCity = state.skyCity;
     root.dataset.snowMotion = String(state.snowMotion);
     root.dataset.snowSettle = String(state.snowSettle);
+    root.dataset.interstellarWarp = String(state.interstellarWarp);
     citySelect.value = state.skyCity;
     document.getElementById('skyCityRow').hidden = state.skin !== 'sky';
     document.getElementById('snowOptions').hidden = state.weather !== 'snow';
     document.getElementById('snowMotion').checked = state.snowMotion;
     document.getElementById('snowSettle').checked = state.snowSettle;
+    document.getElementById('interstellarOptions').hidden = state.atlasTheme !== 'interstellar';
+    document.getElementById('interstellarWarp').checked = state.interstellarWarp;
+    document.getElementById('warpNote').textContent = reduced.matches ? '系统已开启减少动态效果：空间光环静止显示。' : '弯曲星光与引力光环缓慢旋转，空间站本体保持清晰。';
     document.getElementById('snowMotionNote').textContent = reduced.matches ? '系统已开启减少动态效果：暂停飘雪与积累，保留场景和已有积雪。' : '雪在表面逐渐堆积、压实并向内沉积，菜单与操作区域保持清晰。';
     window.dispatchEvent(new Event('atlas-appearance-change'));
   }
@@ -68,6 +73,7 @@
     const input = event.target, group = groups.find(item => item.id === input.name);
     if (group) { state[group.id] = input.value; save(group.key, input.value); }
     else if (input === citySelect) { state.skyCity = input.value; save('h800-sky-city', input.value); }
+    else if (input.id === 'interstellarWarp') { state.interstellarWarp = input.checked; save('h800-interstellar-warp', input.checked); }
     else if (input.id === 'snowMotion' || input.id === 'snowSettle') {
       state[input.id] = input.checked;
       save(input.id === 'snowMotion' ? 'h800-snow-motion' : 'h800-snow-settle', input.checked);
@@ -79,9 +85,11 @@
     for (const group of groups) { state[group.id] = group.fallback; save(group.key, group.fallback); }
     apply();
   };
-  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle'];
+  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle', 'h800-interstellar-warp'];
   addEventListener('storage', event => { if (!event.key || keys.includes(event.key)) { load(); apply(); } });
   reduced.addEventListener('change', apply);
+  const visibility = () => { root.dataset.appearancePaused = String(document.hidden); };
+  document.addEventListener('visibilitychange', visibility); visibility();
   window.atlasAppearance = { cities };
   load(); apply();
 })();
