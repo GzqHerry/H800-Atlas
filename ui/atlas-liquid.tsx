@@ -93,10 +93,10 @@ function refresh(){
     document.querySelectorAll<HTMLInputElement>('#finder>input[name=q],#assetFinder>input[name=q]').forEach(el=>{
       island(el,'input',[el],el.value+el.placeholder,()=> <GlassInput size="lg" value={el.value} placeholder={el.placeholder} aria-label={el.getAttribute('aria-label')||el.placeholder} clearLabel="清除搜索" blur={blur()} className="w-full" onValueChange={(value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));schedule();}}/>);
     });
-    for(const id of ['snowMotion','snowSettle']){
+    for(const id of ['snowMotion','snowSettle','stationSpin']){
       const input=document.getElementById(id) as HTMLInputElement;
       const label=input.closest('label')!;
-      island(label,'switch',[label],String(input.checked),()=> <Switch checked={input.checked} onChange={v=>change(input,v)} theme={dark()?'dark':'light'} label={id==='snowMotion'?'飘雪动画':'组件积雪'} size="sm"/>);
+      island(label,'switch',[label],String(input.checked),()=> <Switch checked={input.checked} onChange={v=>change(input,v)} theme={dark()?'dark':'light'} label={id==='snowMotion'?'飘雪动画':id==='stationSpin'?'空间站旋转':'组件积雪'} size="sm"/>);
     }
     const controlSelector='button.outline,button.chip,button.tab,button.primary,#settingsClose,#appearanceReset,#snowClear,.appearance-section>summary,#accountMenu';
     document.querySelectorAll<HTMLElement>(controlSelector).forEach(el=>{

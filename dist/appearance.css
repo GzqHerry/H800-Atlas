@@ -89,7 +89,10 @@ html[data-components=glass] #settingsDialog>.line:first-child{background:var(--g
 :root{--atlas-winter-scene:url("data:image/webp;base64,__ATLAS_WINTER_SCENE__")}
 :root{--atlas-interstellar-scene:url("data:image/webp;base64,__ATLAS_INTERSTELLAR_SCENE__")}
 html[data-atlas-theme=interstellar] .atlas-home .head{background:#050608}
-html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;background:var(--atlas-interstellar-scene) no-repeat center/contain;mix-blend-mode:lighten;mask-image:linear-gradient(90deg,transparent,#000 18%,#000 84%,transparent)}
+html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;background:var(--atlas-interstellar-scene) no-repeat center/contain;mix-blend-mode:lighten;mask-image:radial-gradient(ellipse 48% 62% at 52.3% 50%,#000 75%,transparent 100%);transform-origin:52.3% 50%;animation:atlas-station-turn 60s linear infinite;pointer-events:none}
+@keyframes atlas-station-turn{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+html[data-station-spin=false] .atlas-home .head::before,html[data-appearance-paused=true] .atlas-home .head::before{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){html[data-atlas-theme=interstellar] .atlas-home .head::before{animation-play-state:paused}}
 html[data-atlas-theme=interstellar] .atlas-home .head .page-name{text-shadow:0 2px 16px #0009}
 @media(min-width:701px){html[data-atlas-theme=interstellar] .atlas-home .head .right{position:absolute;right:24px;top:14px}}
 html[data-atlas-theme=mars] .atlas-home .head{background:#14283c}

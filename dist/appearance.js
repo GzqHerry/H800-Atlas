@@ -40,6 +40,7 @@
     state.snowMotion = read('h800-snow-motion', 'true') !== 'false';
     state.snowSettle = read('h800-snow-settle', 'true') !== 'false';
     state.glassClarity = read('h800-glass-clarity', 'clear') === 'blur' ? 'blur' : 'clear';
+    state.stationSpin = read('h800-station-spin', 'true') !== 'false';
   }
   function save(key, value) {
     try { localStorage.setItem(key, String(value)); }
@@ -49,6 +50,7 @@
   host.innerHTML = groups.map((group, i) => `<fieldset class="skin-group"><legend><span>0${i + 1}</span>${group.label}</legend><div class="skin-options">${group.options.map(([value, label, detail, preview]) => `<label class="skin-choice"><input type="radio" name="${group.id}" value="${value}"><span class="skin-option-body"><span class="skin-preview preview-${preview}" aria-hidden="true"><i></i></span><span class="skin-option-label">${label}<span class="skin-check" aria-hidden="true">✓</span></span><small>${detail}</small></span></label>`).join('')}</div>${group.id === 'skin' ? '<div class="skin-extra" id="skyCityRow" hidden><label for="skyCity">观星城市</label><select id="skyCity" class="theme" aria-describedby="skyNote"></select><p id="skyNote">朝北仰望，白天星光渐隐，夜晚显现。不含天气与光污染。</p></div>' : group.id === 'weather' ? '<div class="skin-extra snow-options" id="snowOptions" hidden><label><input type="checkbox" id="snowMotion">飘雪动画</label><label><input type="checkbox" id="snowSettle">组件积雪</label><button type="button" class="link" id="snowClear">清除积雪</button><p id="snowMotionNote">雪在表面逐渐堆积、压实并向内沉积，菜单与操作区域保持清晰。</p></div>' : ''}</fieldset>`).join('');
   host.querySelector('input[name="components"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra" id="glassClarityRow" hidden><label for="glassClarity">背景清晰度</label><select id="glassClarity" class="theme" aria-describedby="glassClarityNote"><option value="clear">清晰</option><option value="blur">模糊</option></select><p id="glassClarityNote">清晰保留星空细节，模糊呈现磨砂玻璃效果。</p></div>');
   const glassClaritySelect = document.getElementById('glassClarity');
+  host.querySelector('input[name="atlasTheme"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra snow-options" id="stationSpinRow" hidden><label><input type="checkbox" id="stationSpin">空间站旋转</label><p id="stationSpinNote"></p></div>');
   const sectionLabels = ['背景与星空', '材质与清晰度', '封面场景', '天气与动效'];
   for (const [index, fieldset] of [...host.querySelectorAll('.skin-group')].entries()) {
     const details = document.createElement('details');
@@ -82,6 +84,10 @@
     root.dataset.snowMotion = String(state.snowMotion);
     root.dataset.snowSettle = String(state.snowSettle);
     root.dataset.glassClarity = state.glassClarity;
+    root.dataset.stationSpin = String(state.stationSpin);
+    document.getElementById('stationSpinRow').hidden = state.atlasTheme !== 'interstellar';
+    document.getElementById('stationSpin').checked = state.stationSpin;
+    document.getElementById('stationSpinNote').textContent = reduced.matches ? '系统已开启减少动态效果，空间站暂时静止。' : '空间站绕中心缓慢旋转，可随时暂停。';
     glassClaritySelect.value = state.glassClarity;
     document.getElementById('glassClarityRow').hidden = state.components !== 'glass' && state.designSystem !== 'liquid';
     citySelect.value = state.skyCity;
@@ -98,6 +104,7 @@
     else if (input.name === 'designSystem') { state.designSystem = input.value; save('h800-design-system', input.value); }
     else if (input === citySelect) { state.skyCity = input.value; save('h800-sky-city', input.value); }
     else if (input === glassClaritySelect) { state.glassClarity = input.value; save('h800-glass-clarity', input.value); }
+    else if (input.id === 'stationSpin') { state.stationSpin = input.checked; save('h800-station-spin', input.checked); }
     else if (input.id === 'snowMotion' || input.id === 'snowSettle') {
       state[input.id] = input.checked;
       save(input.id === 'snowMotion' ? 'h800-snow-motion' : 'h800-snow-settle', input.checked);
@@ -110,9 +117,11 @@
     for (const group of groups) { state[group.id] = group.fallback; save(group.key, group.fallback); }
     apply();
   };
-  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle', 'h800-glass-clarity', 'h800-design-system'];
+  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle', 'h800-glass-clarity', 'h800-design-system', 'h800-station-spin'];
   addEventListener('storage', event => { if (!event.key || keys.includes(event.key)) { load(); apply(); } });
   reduced.addEventListener('change', apply);
+  const visibility = () => { root.dataset.appearancePaused = String(document.hidden); };
+  document.addEventListener('visibilitychange', visibility); visibility();
   window.atlasAppearance = { cities };
   load(); apply();
 })();
