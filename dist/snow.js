@@ -8,7 +8,7 @@
   let canvasBounds;
   let dirty = true, measuredAt = -1, flakes = [], surfaces = [], protectedAreas = [], headerBottom = 0;
   const fields = new Map(), sprites = [];
-  const active = () => root.dataset.atlasTheme === 'snow';
+  const active = () => root.dataset.weather === 'snow';
   const moving = () => root.dataset.snowMotion !== 'false' && !reduced.matches;
   const settling = () => root.dataset.snowSettle !== 'false';
   const noise = (x, seed) => { const v = Math.sin(x * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
