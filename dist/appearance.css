@@ -55,5 +55,5 @@ html[data-components=glass] #settingsDialog>.line:first-child{background:var(--g
 html[data-atlas-theme=snow] .atlas-home .head{background:#14283c}
 html[data-atlas-theme=snow] .atlas-home .head::before{display:block;inset:0;background:linear-gradient(90deg,rgba(9,18,31,.28),transparent 60%),var(--atlas-winter-scene) no-repeat center 52%/cover;mask-image:none}
 html[data-atlas-theme=snow] .atlas-home .head .page-name{text-shadow:0 2px 16px #081a35a6}
-.atlas-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:8}
+.atlas-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
 @media(max-width:700px){#settingsDialog{padding:18px}.skin-options{gap:10px}.skin-preview{height:54px}.skin-option-label{font-size:12px;margin-inline:4px}.skin-option-body>small{font-size:10px;margin-inline:4px}#settingsDialog>.line:first-child{top:-18px;margin:-18px -18px 0;padding:18px}html[data-atlas-theme=snow] .atlas-home .head::before{background-image:linear-gradient(180deg,rgba(9,18,31,.65),rgba(9,18,31,.08) 72%),var(--atlas-winter-scene);background-position:center,78% top;background-size:auto,auto 135%}}
