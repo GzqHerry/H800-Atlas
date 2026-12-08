@@ -12,6 +12,8 @@ Research and revision: 2026-12-08.
 
 Read all four computed CSS corner radii, including elliptical/percentage radii and CSS overlap scaling. Clip to that exact rounded rectangle. The upper snow surface follows the corner ellipse with an inset; deposition diminishes as the surface turns vertical. Do not assume a uniform 24 px radius or shift the raster above the panel.
 
+Size the overlay backing store from its actual bounding rectangle, not `innerWidth`: native scrollbar gutters can make a fixed `width:100%` canvas narrower than the viewport. Map viewport coordinates into the canvas using the measured origin and per-axis backing scale. A ResizeObserver handles gutter changes even when no window resize event occurs. Alignment checks must include the displayed canvas transform, rather than only inspecting its backing pixels.
+
 The home cover and statistics are one visual component. Its statistics section must never act as a separate snow-catching ledge.
 
 ## Material and performance

@@ -5,6 +5,7 @@
   const root = document.documentElement, reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const BINS = 96, MAX_DEPTH = 30;
   let canvas, ctx, width = 0, height = 0, ratio = 1, frame = 0, last = 0, elapsed = 0;
+  let canvasBounds;
   let dirty = true, measuredAt = -1, flakes = [], surfaces = [], protectedAreas = [], headerBottom = 0;
   const fields = new Map(), sprites = [];
   const active = () => root.dataset.atlasTheme === 'snow';
@@ -24,6 +25,8 @@
     if (canvas) return;
     canvas = document.createElement('canvas'); canvas.className = 'atlas-snow';
     canvas.setAttribute('aria-hidden', 'true'); document.body.append(canvas); ctx = canvas.getContext('2d');
+    // Scrollbar gutters can resize the fixed overlay without a window resize.
+    new ResizeObserver(refresh).observe(canvas);
     for (const color of ['226,237,248', '140,164,188']) {
       const sprite = document.createElement('canvas'); sprite.width = sprite.height = 24;
       const c = sprite.getContext('2d'); if (!c) continue;
@@ -44,11 +47,20 @@
   }
   function measure() {
     const nextRatio = Math.max(2, Math.min(devicePixelRatio || 1, 3));
-    if (width !== innerWidth || height !== innerHeight || ratio !== nextRatio) {
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const viewportChanged = width !== innerWidth || height !== innerHeight;
+    if (viewportChanged || ratio !== nextRatio || !canvasBounds
+      || bounds.width !== canvasBounds.width || bounds.height !== canvasBounds.height
+      || bounds.left !== canvasBounds.left || bounds.top !== canvasBounds.top) {
       width = innerWidth; height = innerHeight; ratio = nextRatio;
-      canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      flakes = Array.from({ length: Math.min(150, Math.round(width * height / 9000)) }, () => spawn(true));
+      canvasBounds = bounds;
+      canvas.width = Math.round(bounds.width * ratio); canvas.height = Math.round(bounds.height * ratio);
+      const scaleX = canvas.width / bounds.width, scaleY = canvas.height / bounds.height;
+      // DOM rectangles use viewport coordinates. Map those to the actual canvas
+      // box, which can be narrower or offset by a native scrollbar/gutter.
+      ctx.setTransform(scaleX, 0, 0, scaleY, -bounds.left * scaleX, -bounds.top * scaleY);
+      if (viewportChanged || !flakes.length) flakes = Array.from({ length: Math.min(150, Math.round(width * height / 9000)) }, () => spawn(true));
     }
     headerBottom = Math.max(0, document.querySelector('body>header').getBoundingClientRect().bottom);
     surfaces = [];
