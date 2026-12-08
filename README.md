@@ -76,8 +76,6 @@ Atlas 每五分钟采集一次 Slurm 节点状态。空闲窗口热图覆盖最�
 
 星际穿越场景采用 1920×1440 黑底永恒号特写，保存为 `dist/interstellar-cover.webp`（[图片来源与处理记录](docs/interstellar-cover-source.md)），可搭配无天气或大雪。用深色留白突出右侧空间站的完整轮廓，不再使用粉色虫洞背景。主体等比显示，仅用 CSS 处理黑底融合与窄屏排版，不重新绘制或补画。图片随页面内嵌，不依赖外部图片服务。
 
-星际穿越场景下还可独立开关「空间扭曲」：空间站后方的弯曲星光与细光环缓慢旋转（64 秒一圈），原始贴图保持静止、清晰。装饰效果使用内嵌的 `dist/interstellar-warp.svg` 与 CSS 合成，不属于天文模拟；不拦截点击，后台暂停，减少动态效果时静止显示。开关保存在当前浏览器，与大雪天气独立。
-
 `dist/appearance.js` 的分组注册表负责皮肤种类与选项，新增款式在所属组扩展，不耦合其他组。`dist/appearance.css` 负责组件材质和主题，`dist/sky.js` 与 `dist/snow.js` 负责独立背景和季节效果，`dist/mars-snow-cover.webp` 是火星雪景封面（内置 ImageGen 生成，[生成提示词](docs/mars-snow-prompt.txt)）。`publish.sh` 将脚本、样式、封面和星表嵌入页面，无外部 CDN 请求。星表与 SunCalc 的授权文件位于 `dist/vendor/`。
 
 ## 系统架构与访问
