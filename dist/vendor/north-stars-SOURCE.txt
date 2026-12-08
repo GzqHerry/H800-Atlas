@@ -1,0 +1,13 @@
+# North-facing sky catalogue
+
+`north-stars.json` is a compact transformation of d3-celestial `data/stars.6.json`:
+https://github.com/ofrohn/d3-celestial/blob/master/data/stars.6.json
+
+Source catalogue: XHIP, An Extended Hipparcos Compilation, Anderson & Francis (2012), VizieR V/137D.
+https://cdsarc.cds.unistra.fr/viz-bin/cat/V/137D
+
+5044 rows: `[right ascension degrees, declination degrees, visual magnitude, B-V colour index, HIP id]`.
+RA uses the source's -180..180 degree convention; positions are J2000. Unknown colour index defaults to zero.
+Retrieved 2026-12-07. No stars are randomly generated. Atlas `sky.js` projects this catalogue using an approximate current local sidereal angle for the selected city (Beijing by default: 39.9042 N, 116.4074 E). Precession, proper motion, weather, extinction and city light pollution are not modelled; this is a decorative astronomical estimate.
+
+d3-celestial attribution and redistribution conditions are preserved in `north-stars-LICENSE.txt` (BSD-3-Clause, Olaf Frohn).
