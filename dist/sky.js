@@ -3,32 +3,9 @@
 (() => {
   'use strict';
   const root = document.documentElement;
-  const cities = {
-    beijing: ['北京', 39.9042, 116.4074],
-    shanghai: ['上海', 31.2304, 121.4737],
-    hangzhou: ['杭州', 30.2741, 120.1551],
-    shenzhen: ['深圳', 22.5431, 114.0579],
-    guangzhou: ['广州', 23.1291, 113.2644],
-    chengdu: ['成都', 30.5728, 104.0668],
-    wuhan: ['武汉', 30.5928, 114.3055],
-    xian: ['西安', 34.3416, 108.9398]
-  };
-  const skinSelect = document.getElementById('skin');
-  const citySelect = document.getElementById('skyCity');
-  const cityRow = document.getElementById('skyCityRow');
-  const note = document.getElementById('skyNote');
-  const storageNote = document.getElementById('appearanceStorage');
-  function read(key, fallback) {
-    try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
-  }
-  function save(key, value) {
-    try { localStorage.setItem(key, value); }
-    catch { storageNote.textContent = '当前浏览器无法保存设置，本次选择仅在此页面生效。'; }
-  }
-  let skin = read('h800-skin', 'classic') === 'sky' ? 'sky' : 'classic';
-  let city = read('h800-sky-city', 'beijing');
-  if (!Object.hasOwn(cities, city)) city = 'beijing';
-  for (const [value, [name]] of Object.entries(cities)) citySelect.add(new Option(name, value));
+  const cities = window.atlasAppearance.cities;
+  let skin = document.documentElement.dataset.skin;
+  let city = document.documentElement.dataset.skyCity;
   let canvas, context, caption, stars, timer, resizeFrame;
   const RAD = Math.PI / 180;
   const clock = new Intl.DateTimeFormat('zh-CN', {
@@ -118,20 +95,11 @@
     if (skin === 'sky' && !document.hidden) { draw(); timer = setInterval(draw, 30000); }
   }
   function apply() {
-    root.dataset.skin = skin; skinSelect.value = skin; citySelect.value = city;
-    cityRow.hidden = note.hidden = skin !== 'sky';
+    skin = root.dataset.skin; city = root.dataset.skyCity;
     if (canvas) canvas.hidden = caption.hidden = skin !== 'sky';
     resume();
   }
-  skinSelect.addEventListener('change', () => { skin = skinSelect.value; save('h800-skin', skin); apply(); });
-  citySelect.addEventListener('change', () => { city = citySelect.value; save('h800-sky-city', city); draw(); });
-  addEventListener('storage', event => {
-    if (event.key && !['h800-skin', 'h800-sky-city'].includes(event.key)) return;
-    skin = read('h800-skin', 'classic') === 'sky' ? 'sky' : 'classic';
-    city = read('h800-sky-city', 'beijing');
-    if (!Object.hasOwn(cities, city)) city = 'beijing';
-    apply();
-  });
+  addEventListener('atlas-appearance-change', apply);
   new MutationObserver(draw).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   addEventListener('resize', () => {
     if (skin !== 'sky') return;

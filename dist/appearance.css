@@ -1,0 +1,60 @@
+/* Three independent layers: background, component material, and Atlas artwork. */
+#settingsDialog{width:min(620px,calc(100vw - 24px));padding:24px;scrollbar-width:thin}
+#settingsDialog>.line:first-child{position:sticky;top:-24px;z-index:2;background:var(--white);margin:-24px -24px 0;padding:22px 24px 14px;border-bottom:1px solid var(--line)}
+#settingsDialog>.line:nth-child(2){margin-top:18px}
+.skin-group{border:0;border-top:1px solid var(--line);margin:22px 0 0;padding:16px 0 0;min-width:0}
+.skin-group legend{padding:0 12px 0 0;font-weight:650;font-size:14px}
+.skin-group legend>span{font:11px var(--mono);color:var(--soft);margin-right:10px}
+.skin-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.skin-choice{position:relative;cursor:pointer;min-width:0}
+.skin-choice>input{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.skin-option-body{display:block;border:1px solid var(--line);border-radius:13px;padding:5px 5px 10px;background:var(--paper)}
+.skin-choice:hover .skin-option-body{border-color:#7b9eca}
+.skin-choice>input:checked+.skin-option-body{border-color:#5798ef;box-shadow:0 0 0 1px #5798ef;background:color-mix(in srgb,#5f9cff 8%,var(--white))}
+.skin-choice>input:focus-visible+.skin-option-body{outline:3px solid #78b2ff;outline-offset:3px}
+.skin-preview{position:relative;display:block;height:62px;overflow:hidden;border-radius:9px;background:#151b28}
+.skin-option-label{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:650;margin:9px 7px 2px;gap:4px}
+.skin-option-body>small{display:block;margin:0 7px;font-size:11px;line-height:1.5}
+.skin-check{color:#5c9cf0;visibility:hidden;font-size:14px}
+.skin-choice>input:checked+.skin-option-body .skin-check{visibility:visible}
+.preview-plain{background:linear-gradient(120deg,#e1e5eb,#f7f8fa)}
+[data-theme=dark] .preview-plain{background:linear-gradient(120deg,#17191f,#303541)}
+.preview-stars,.preview-solid,.preview-glass{background:radial-gradient(circle at 13% 22%,#eaf3ff 0 1px,transparent 1.6px),radial-gradient(circle at 73% 28%,#dcecff 0 1px,transparent 1.7px),radial-gradient(circle at 45% 65%,#99c2ff 0 1px,transparent 1.8px),radial-gradient(circle at 88% 78%,#b9d2ff 0 1px,transparent 1.5px),radial-gradient(ellipse at 30% 120%,#366498,#101b30 70%)}
+.preview-solid i,.preview-glass i{position:absolute;inset:12px 28px;background:#34455e;border:1px solid #9bb7d36b;border-radius:10px;box-shadow:0 5px 14px #0003}
+.preview-glass i{background:#d8ebff18;backdrop-filter:blur(1px);box-shadow:inset 0 1px 0 #fff6,0 5px 14px #0002}
+.preview-solid i::before,.preview-glass i::before{content:'';position:absolute;left:12px;top:10px;width:40%;height:3px;border-radius:2px;background:#e2eeffb0;box-shadow:0 9px 0 #c6dcf85c}
+.preview-lunar{background:#000 var(--lunar-cover) no-repeat right center/cover}
+.preview-winter{background:#294058 var(--atlas-winter-scene) center/cover}
+.preview-winter::after{content:'·　˚　·　　˚　·　˚';position:absolute;inset:0;color:white;letter-spacing:8px;font-size:20px}
+#settingsDialog .skin-extra{margin:12px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
+#settingsDialog .skin-extra select{margin-left:auto;font-size:12px}
+#settingsDialog .skin-extra[hidden]{display:none}
+.skin-extra p{flex-basis:100%;font-size:11px;color:var(--soft);line-height:1.7}
+.snow-options>label{display:flex;align-items:center;gap:5px}
+.snow-options input{accent-color:#4c95f5;width:15px;height:15px}
+.snow-options button{margin-left:auto;font-size:12px}
+.skin-settings-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);margin-top:20px;padding-top:14px}
+#settingsDialog .skin-settings-footer p{margin:0;font-size:11px}
+.skin-settings-footer button{font-size:12px;white-space:nowrap}
+
+/* Modest blur preserves the stars behind the translucent material. */
+html[data-components=glass] body{--glass-fill:rgba(247,251,255,.48);--glass-border:rgba(255,255,255,.76);--glass-shadow:0 8px 30px #263c6010,inset 0 1px 0 #ffffffb3;--glass-dialog:rgba(248,251,255,.9)}
+html[data-components=glass][data-theme=dark] body{--glass-fill:rgba(23,35,54,.42);--glass-border:rgba(185,215,255,.24);--glass-shadow:0 8px 30px #00000018,inset 0 1px 0 #d4e8ff26;--glass-dialog:rgba(24,35,53,.9)}
+html[data-components=glass][data-skin] :is(body>header,.surface,.hero,.summary){background:var(--glass-fill);border-color:var(--glass-border);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(3px) saturate(1.25);backdrop-filter:blur(3px) saturate(1.25)}
+html[data-components=glass] body>header{color:var(--ink)}
+html[data-components=glass] .top .right{color:var(--soft)}
+html[data-components=glass] .summary .stat{background:transparent}
+html[data-components=glass] :is(nav,.outline,.theme,.tab,.chip){background:color-mix(in srgb,var(--white) 40%,transparent);border-color:var(--glass-border);box-shadow:inset 0 1px 0 #ffffff0d}
+html[data-components=glass] :is(.run-metric,.chart-detail,.profile-metrics>div){background:color-mix(in srgb,var(--white) 45%,transparent)}
+html[data-components=glass] :is(dialog,#accountMenu){background:var(--glass-dialog);border-color:var(--glass-border);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+html[data-components=glass] #settingsDialog>.line:first-child{background:var(--glass-dialog)}
+@supports not ((backdrop-filter:blur(3px)) or (-webkit-backdrop-filter:blur(3px))){html[data-components=glass] body{--glass-fill:var(--white);--glass-dialog:var(--white)}}
+@media(prefers-reduced-transparency:reduce){html[data-components=glass] body{--glass-fill:var(--white);--glass-dialog:var(--white)}}
+
+/* Seasonal cover belongs to the Atlas theme, independently of the background. */
+:root{--atlas-winter-scene:url("data:image/svg+xml;base64,__ATLAS_WINTER_SCENE__")}
+html[data-atlas-theme=snow] .atlas-home .head{background:#14283c}
+html[data-atlas-theme=snow] .atlas-home .head::before{display:block;inset:0;background:var(--atlas-winter-scene) no-repeat center/cover;mask-image:none}
+html[data-atlas-theme=snow] .atlas-home .head .page-name{text-shadow:0 2px 16px #081a35a6}
+.atlas-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:8}
+@media(max-width:700px){#settingsDialog{padding:18px}.skin-options{gap:10px}.skin-preview{height:54px}.skin-option-label{font-size:12px;margin-inline:4px}.skin-option-body>small{font-size:10px;margin-inline:4px}#settingsDialog>.line:first-child{top:-18px;margin:-18px -18px 0;padding:18px}html[data-atlas-theme=snow] .atlas-home .head::before{background-position:65% center}}
