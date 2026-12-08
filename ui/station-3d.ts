@@ -1,7 +1,9 @@
 import { AmbientLight, Box3, DirectionalLight, Group, Mesh, PCFSoftShadowMap,
-  PerspectiveCamera, Scene, SRGBColorSpace, ACESFilmicToneMapping, Vector3, WebGLRenderer } from 'three';
+  PerspectiveCamera, Scene, SRGBColorSpace, ACESFilmicToneMapping, TextureLoader, Vector3, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+// Atlas disallows WASM compilation. This small model is decoded once with the
+// upstream pure-JS decoder; do not relax the gateway CSP to load a decorative scene.
+import { MeshoptDecoder } from './node_modules/meshoptimizer/meshopt_decoder_reference.js';
 import modelData from './assets/endurance.glb';
 
 // devPilot's actual volumetric Endurance model. See docs/endurance-3d.md.
@@ -87,6 +89,15 @@ async function create() {
     const rim = new DirectionalLight(0x8ca9d7, 1.2); rim.position.set(3, -1, -4); scene.add(rim);
     const fill = new DirectionalLight(0xe1eaff, .4); fill.position.set(2, 0, 5); scene.add(fill);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    loader.register(parser => ({
+      name: 'ATLAS_ImageTextures',
+      // <img src=blob:> is allowed by img-src. ImageBitmapLoader's fetch(blob:)
+      // is correctly blocked by connect-src, so choose Three's image loader.
+      loadTexture(index: number) {
+        return parser.loadTextureImage(index, parser.json.textures[index].source,
+          new TextureLoader(parser.options.manager));
+      }
+    }));
     const binary = Uint8Array.from(atob(modelData), character => character.charCodeAt(0));
     const gltf = await loader.parseAsync(binary.buffer, '');
     if (failed) return;

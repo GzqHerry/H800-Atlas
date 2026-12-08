@@ -14,6 +14,9 @@ for marker, asset in {'__ATLAS_CREW__':'crew.webp', '__ATLAS_LUNAR_COVER__':'lun
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args): pass
+    def end_headers(self):
+        self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        super().end_headers()
 
 with tempfile.TemporaryDirectory(prefix='atlas-station-') as directory, sync_playwright() as p:
     Path(directory, 'index.html').write_text(html, encoding='utf-8')
@@ -25,6 +28,8 @@ with tempfile.TemporaryDirectory(prefix='atlas-station-') as directory, sync_pla
             ctx = browser.new_context(viewport={'width':1440, 'height':1000}, color_scheme='dark')
             ctx.add_init_script("""(() => {
               window.stationDraws=0;
+              window.stationCspViolations=[];
+              document.addEventListener('securitypolicyviolation',e=>window.stationCspViolations.push(e.violatedDirective));
               const get=HTMLCanvasElement.prototype.getContext;
               HTMLCanvasElement.prototype.getContext=function(type,...args){
                 if (FALLBACK && /webgl/.test(type)) return null;
@@ -75,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='atlas-station-') as directory, sync_pla
                 for theme in ['atlas','liquid']:
                     settings()
                     page.locator(f'label:has(input[name="designSystem"][value="{theme}"])').click()
-                    if theme=='liquid': page.wait_for_function("document.documentElement.dataset.liquidReady==='true'")
+                    if theme=='liquid': page.wait_for_function("()=>document.documentElement.dataset.liquidReady==='true'")
                     scene_options()
                     if theme=='liquid': page.get_by_role('switch',name='空间站旋转',exact=True).click()
                     else: page.locator('#stationSpin').uncheck()
@@ -89,7 +94,7 @@ with tempfile.TemporaryDirectory(prefix='atlas-station-') as directory, sync_pla
                         assert canvas['y']>=cover['y'] and canvas['y']+canvas['height']<=cover['y']+cover['height']+1
                     page.set_viewport_size({'width':1440,'height':1000})
                     page.reload(); page.wait_for_selector('#account:text("demo")')
-                    page.wait_for_function("document.documentElement.dataset.stationRenderer==='ready'"); still()
+                    page.wait_for_function("()=>document.documentElement.dataset.stationRenderer==='ready'"); still()
                     settings(); scene_options()
                     if theme=='liquid': page.get_by_role('switch',name='空间站旋转',exact=True).click()
                     else: page.locator('#stationSpin').check()
@@ -102,7 +107,7 @@ with tempfile.TemporaryDirectory(prefix='atlas-station-') as directory, sync_pla
                 page.evaluate('scrollTo(0,document.body.scrollHeight)'); still()
                 page.evaluate('scrollTo(0,0)'); moves()
                 page.locator('.liquid-nav').get_by_role('link',name='训练记录',exact=True).click()
-                page.wait_for_function("!document.body.classList.contains('atlas-home')"); still()
+                page.wait_for_function("()=>!document.body.classList.contains('atlas-home')"); still()
                 page.locator('.liquid-nav').get_by_role('link',name='工作台',exact=True).click(); moves()
                 settings(); scene_options()
                 page.locator('label:has(input[name="atlasTheme"][value="default"])').click()
@@ -113,9 +118,10 @@ with tempfile.TemporaryDirectory(prefix='atlas-station-') as directory, sync_pla
                 page.locator('label:has(input[name="atlasTheme"][value="interstellar"])').click()
                 page.locator('#settingsClose').click(); moves()
                 page.locator('.atlas-station-3d canvas').evaluate("c=>c.dispatchEvent(new Event('webglcontextlost',{cancelable:true}))")
-                page.wait_for_function("document.documentElement.dataset.stationRenderer==='fallback'")
+                page.wait_for_function("()=>document.documentElement.dataset.stationRenderer==='fallback'")
                 assert page.locator('.head').evaluate("e=>getComputedStyle(e,'::before').display")!='none'
             assert not errors, errors
+            assert not page.evaluate('window.stationCspViolations'), 'Production CSP violation'
             ctx.close()
         print('PASS: real WebGL draws, lazy creation, pause and persistence, both themes, three widths, reduced motion, hidden/offscreen/route suspension, scene isolation and WebGL fallback')
     finally:

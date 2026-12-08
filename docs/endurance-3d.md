@@ -12,6 +12,10 @@
 
 `ui/assets/endurance.glb` 是优化后的模型；原始文件约 19.9MB，优化后约 4.6MB，未降低纹理分辨率。模型和 Three.js 解码器打进站内脚本，运行不访问第三方 CDN；仅选中星际穿越且打开工作台时解码和创建 WebGL 场景。当前网关仅提供嵌入式前端，模型随 HTML 传输，这是此次增加的页面体积成本。
 
+## 站点安全策略
+
+保持网关 CSP 不变。meshopt 使用上游纯 JavaScript 参考解码器，只在首次启用时解码，不触发 WebAssembly 编译；纹理通过 GLTFLoader 插件使用 TextureLoader 的图片元素路径，由 `img-src blob:` 允许，不使用 `fetch(blob:)`。浏览器测试响应包含完整生产 CSP，并断言没有策略违规。
+
 ## 重建
 
 从来源链接取得原 GLB，校验 SOURCE 中的 SHA256。在 `ui` 执行：
