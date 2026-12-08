@@ -1,5 +1,5 @@
-/* Loose powder compacts into irregular deposits inside surfaces. Navigation and
-   controls remain in front of the decorative snow, including glass menus. */
+/* Solid, lit snow follows each exposed surface's actual CSS corner geometry.
+   Powder compacts inward; joined panels and navigation never receive a snow seam. */
 (() => {
   'use strict';
   const root = document.documentElement, reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -12,6 +12,8 @@
   const settling = () => root.dataset.snowSettle !== 'false';
   const noise = (x, seed) => { const v = Math.sin(x * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
   const smoothNoise = (x, seed) => { const i = Math.floor(x), f = x - i, t = f * f * (3 - 2 * f); return noise(i, seed) * (1 - t) + noise(i + 1, seed) * t; };
+  const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+  const smooth = v => { const t = clamp(v); return t * t * (3 - 2 * t); };
   function spawn(randomY = false) {
     const depth = Math.random();
     return { x: Math.random() * width, y: randomY ? headerBottom + Math.random() * height : headerBottom - 12 - Math.random() * 70,
@@ -41,7 +43,7 @@
     return fields.get(key);
   }
   function measure() {
-    const nextRatio = Math.min(devicePixelRatio || 1, 1.5);
+    const nextRatio = Math.max(2, Math.min(devicePixelRatio || 1, 3));
     if (width !== innerWidth || height !== innerHeight || ratio !== nextRatio) {
       width = innerWidth; height = innerHeight; ratio = nextRatio;
       canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
@@ -51,10 +53,23 @@
     headerBottom = Math.max(0, document.querySelector('body>header').getBoundingClientRect().bottom);
     surfaces = [];
     document.querySelectorAll('main .surface, main .summary, .atlas-home .head').forEach((element, index) => {
+      // The cover and home statistics form one component, not two exposed ledges.
+      if (element.matches('.atlas-home .summary')) return;
       const r = element.getBoundingClientRect();
       if (r.width < 80 || r.height < 30 || r.bottom < headerBottom || r.top > height || r.right < 0 || r.left > width) return;
+      const style = getComputedStyle(element);
+      const radii = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(corner => {
+        const values = style['border' + corner + 'Radius'].split(' ');
+        const length = (v, span) => parseFloat(v) * (v.endsWith('%') ? span / 100 : 1) || 0;
+        return { x: length(values[0], r.width), y: length(values[1] || values[0], r.height) };
+      });
+      const scale = Math.min(1, r.width / (radii[0].x + radii[1].x || 1), r.width / (radii[3].x + radii[2].x || 1),
+        r.height / (radii[0].y + radii[3].y || 1), r.height / (radii[1].y + radii[2].y || 1));
+      radii.forEach(p => { p.x *= scale; p.y *= scale; });
+      const heading = element.querySelector('h1,h2,h3,.metric-label');
+      const clearance = heading ? Math.max(0, heading.getBoundingClientRect().top - r.top - 8) : Infinity;
       surfaces.push({ x: r.left, y: r.top, width: r.width, height: r.height,
-        radius: Math.min(24, parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0), field: fieldFor(element, index) });
+        radii, clearance, inset: Math.max(1, parseFloat(style.borderTopWidth) || 0), field: fieldFor(element, index) });
     });
     protectedAreas = [];
     for (const el of document.querySelectorAll('#accountMenu:not([hidden]), [role=menu]:not([hidden]), [role=listbox]:not([hidden]), main button, main select, main input, main textarea, main h1, main h2, main h3, main .metric-label, main .stat strong, main .stat small, main #cover-meta, main .head .right')) {
@@ -80,47 +95,62 @@
     }
   }
   function depositTile(surface, light) {
-    const { field: f, width: span, radius } = surface;
-    const w = Math.ceil(span), h = MAX_DEPTH + 7, version = Math.floor(elapsed * 2);
-    if (f.version === version && f.tile.width === w && f.light === light) return f.tile;
+    const { field: f, width: span, radii, inset } = surface;
+    const tileHeight = Math.min(surface.height, Math.max(radii[0].y, radii[1].y) + MAX_DEPTH + 4);
+    const w = Math.ceil(span * ratio), h = Math.ceil(tileHeight * ratio), version = Math.floor(elapsed * 2);
+    const geometry = JSON.stringify([span, tileHeight, radii, inset, ratio, surface.clearance]);
+    if (f.version === version && f.geometry === geometry && f.light === light) return f.tile;
     const tile = f.tile; tile.width = w; tile.height = h;
     const c = tile.getContext('2d'); if (!c) return tile;
     const image = c.createImageData(w, h), pixels = image.data;
-    const smooth = value => { const v = Math.min(1, Math.max(0, value)); return v * v * (3 - 2 * v); };
-    // A stable fine grain field keeps the snow from sparkling or flickering.
     const grain = (x, y) => f.grain[((y & 63) * 256 + (x & 255))];
-    const cloud = (x, y) => {
-      const ix = Math.floor(x), iy = Math.floor(y), fx = smooth(x - ix), fy = smooth(y - iy);
-      return (grain(ix, iy) * (1 - fx) + grain(ix + 1, iy) * fx) * (1 - fy)
-        + (grain(ix, iy + 1) * (1 - fx) + grain(ix + 1, iy + 1) * fx) * fy;
+    const microRelief = (x, y) => {
+      const ix = Math.floor(x), iy = Math.floor(y), tx = smooth(x - ix), ty = smooth(y - iy);
+      return (grain(ix, iy) * (1 - tx) + grain(ix + 1, iy) * tx) * (1 - ty)
+        + (grain(ix, iy + 1) * (1 - tx) + grain(ix + 1, iy + 1) * tx) * ty;
     };
-    for (let x = 0; x < w; x++) {
-      const position = x / Math.max(1, w - 1) * (BINS - 1), i = Math.floor(position), j = Math.min(BINS - 1, i + 1), t = position - i;
+    // Geometry carries the broad drifts. Fine grain changes illumination, never
+    // the opacity of the body: translucent coarse noise reads as smoke.
+    for (let px = 0; px < w; px++) {
+      const x = (px + .5) / ratio;
+      const position = clamp(x / span) * (BINS - 1), i = Math.floor(position), j = Math.min(BINS - 1, i + 1), t = smooth(position - i);
       const loose = f.loose[i] * (1 - t) + f.loose[j] * t, packed = f.packed[i] * (1 - t) + f.packed[j] * t;
-      const taper = smooth(Math.min(x, w - 1 - x) / Math.max(12, radius));
-      const mass = (loose + packed) * taper;
-      if (mass < .02) continue;
-      const depth = Math.min(MAX_DEPTH, (packed * 1.8 + loose * 3) * taper);
-      const edge = 2 + smoothNoise(x / 8, f.seed + 2) * Math.min(2.5, mass);
-      const opacity = Math.min(.86, mass * .35);
-      for (let y = 0; y < h; y++) {
-        const texture = cloud(x / 9, y / 5), crystals = grain(x, y);
-        const bottom = 4 + depth + (texture - .5) * Math.min(5, depth);
-        const softEdge = smooth((bottom - y) / Math.max(2.5, depth * .5));
-        const top = smooth((y - edge + 2) / 3);
-        let alpha = opacity * top * softEdge * (.78 + texture * .22);
-        // Tiny pores and powder outside the denser lobes soften the sediment.
-        if (crystals < .08) alpha *= .91;
-        if (alpha < .005) continue;
-        const shading = Math.max(0, Math.min(1, (y - 3) / Math.max(1, depth)));
-        const tone = crystals * 4 + texture * 9 - shading * 22;
-        const offset = (y * w + x) * 4;
-        pixels[offset] = 222 + tone; pixels[offset + 1] = 232 + tone * .8; pixels[offset + 2] = 239 + tone * .55;
-        pixels[offset + 3] = Math.round(alpha * 255);
+      const corner = x < radii[0].x ? radii[0] : span - x < radii[1].x ? radii[1] : null;
+      const edgeDistance = x < radii[0].x ? x : span - x;
+      const normalY = corner?.x ? Math.sqrt(Math.max(0, 1 - (1 - edgeDistance / corner.x) ** 2)) : 1;
+      const top = (corner ? corner.y * (1 - normalY) : 0) + inset;
+      // Steep sides hold less snow, and the whole layer follows the ellipse.
+      const exposure = normalY ** 2 * smooth(Math.min(x, span - x) / 7);
+      const limit = Math.max(0, Math.min(MAX_DEPTH - 2, surface.clearance - top));
+      const depth = limit * (1 - Math.exp(-(packed * 1.55 + loose * 2.5) / Math.max(.1, limit))) * exposure;
+      if (depth < .06) continue;
+      const ripple = (smoothNoise(x / 19, f.seed + 7) - .5) * Math.min(1.3, depth * .15)
+        + (smoothNoise(x / 2.1, f.seed + 9) - .5) * Math.min(.35, depth * .08);
+      const bottom = top + Math.max(.06, depth + ripple);
+      for (let py = Math.max(0, Math.floor((top - 1) * ratio)); py < Math.min(h, Math.ceil((bottom + 1.5) * ratio)); py++) {
+        const y = (py + .5) / ratio, fraction = clamp((y - top) / Math.max(.1, depth));
+        const coverage = clamp((y - top) * ratio + .5) * clamp((bottom - y) * ratio + .5);
+        const offset = (py * w + px) * 4;
+        if (coverage > 0) {
+          const crystal = grain(Math.floor(x * 2), Math.floor(y * 2));
+          const micro = (crystal - .5) * 11 + (microRelief(x / 1.3, y / 1.3) - .5) * 10;
+          const sparkle = crystal > .985 ? 7 : 0;
+          // A lit upper face and a compact, cool lower lip establish volume.
+          const shade = Math.pow(fraction, 3.5) * 43;
+          const relief = (smoothNoise(x / 36 + fraction * .25, f.seed + 14) - .5) * 4;
+          pixels[offset] = 241 - shade + micro + relief + sparkle;
+          pixels[offset + 1] = 246 - shade * .78 + micro + relief + sparkle;
+          pixels[offset + 2] = 249 - shade * .52 + micro + relief + sparkle;
+          pixels[offset + 3] = Math.round(coverage * 255);
+        } else if (y > bottom && y < bottom + 1.2) {
+          // Narrow contact shadow, not a blurred halo around the snow.
+          pixels[offset] = 29; pixels[offset + 1] = 44; pixels[offset + 2] = 63;
+          pixels[offset + 3] = Math.round((1 - (y - bottom) / 1.2) * (light ? 48 : 65) * clamp(depth / 3));
+        }
       }
     }
     c.putImageData(image, 0, 0);
-    f.version = version; f.light = light; return tile;
+    f.version = version; f.geometry = geometry; f.light = light; return tile;
   }
   function paint(dt) {
     if (!ctx) return;
@@ -130,8 +160,9 @@
     const light = root.dataset.theme !== 'dark';
     if (settling()) for (const surface of surfaces) {
       if (dt) evolve(surface.field, dt);
-      ctx.save(); ctx.beginPath(); ctx.roundRect(surface.x, surface.y, surface.width, surface.height, surface.radius); ctx.clip();
-      ctx.drawImage(depositTile(surface, light), surface.x, surface.y - 3); ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.roundRect(surface.x, surface.y, surface.width, surface.height, surface.radii); ctx.clip();
+      const tile = depositTile(surface, light);
+      ctx.drawImage(tile, surface.x, surface.y, tile.width / ratio, tile.height / ratio); ctx.restore();
     }
     if (moving()) for (const flake of flakes) {
       const oldY = flake.y;
