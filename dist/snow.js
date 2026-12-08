@@ -64,7 +64,7 @@
     }
     headerBottom = Math.max(0, document.querySelector('body>header').getBoundingClientRect().bottom);
     surfaces = [];
-    document.querySelectorAll('main .surface, main .summary, .atlas-home .head').forEach((element, index) => {
+    document.querySelectorAll('main .surface, main .summary, .atlas-home .head, .atlas-liquid-card').forEach((element, index) => {
       // The cover and home statistics form one component, not two exposed ledges.
       if (element.matches('.atlas-home .summary')) return;
       const r = element.getBoundingClientRect();
@@ -78,13 +78,13 @@
       const scale = Math.min(1, r.width / (radii[0].x + radii[1].x || 1), r.width / (radii[3].x + radii[2].x || 1),
         r.height / (radii[0].y + radii[3].y || 1), r.height / (radii[1].y + radii[2].y || 1));
       radii.forEach(p => { p.x *= scale; p.y *= scale; });
-      const heading = element.querySelector('h1,h2,h3,.metric-label');
+      const heading = element.querySelector('h1,h2,h3,.metric-label,.liquid-stat-label');
       const clearance = heading ? Math.max(0, heading.getBoundingClientRect().top - r.top - 8) : Infinity;
       surfaces.push({ x: r.left, y: r.top, width: r.width, height: r.height,
         radii, clearance, inset: Math.max(1, parseFloat(style.borderTopWidth) || 0), field: fieldFor(element, index) });
     });
     protectedAreas = [];
-    for (const el of document.querySelectorAll('#accountMenu:not([hidden]), [role=menu]:not([hidden]), [role=listbox]:not([hidden]), main button, main select, main input, main textarea, main h1, main h2, main h3, main .metric-label, main .stat strong, main .stat small, main #cover-meta, main .head .right')) {
+    for (const el of document.querySelectorAll('#accountMenu:not([hidden]), [role=menu]:not([hidden]), [role=listbox]:not([hidden]), main button, main select, main input, main textarea, main h1, main h2, main h3, main .metric-label, main .stat strong, main .stat small, .liquid-stat-label, .atlas-liquid-card strong, .atlas-liquid-card small, main #cover-meta, main .head .right')) {
       if (!el.getClientRects().length) continue;
       const r = el.getBoundingClientRect();
       if (r.bottom < 0 || r.top > height || r.width <= 0 || r.height <= 0) continue;

@@ -1,0 +1,2 @@
+# Preserve the upstream kit byte-for-byte across Windows checkouts.
+ui/vendor/** -text whitespace=cr-at-eol

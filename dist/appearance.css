@@ -1,4 +1,31 @@
 /* Independent layers: background, component material, scene and weather. */
+.design-system-group{border:0;padding:0;margin:22px 0 26px;min-width:0}
+.design-system-group legend{font-size:17px;font-weight:650;letter-spacing:-.4px}
+.design-system-group>p{font-size:12px;color:var(--soft);line-height:1.7;margin:7px 0 14px}
+.design-system-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.design-system-card{display:block;padding:6px 6px 16px;border:1px solid var(--line);border-radius:18px;background:var(--white);height:100%;box-sizing:border-box}
+.skin-choice>input:checked+.design-system-card{border-color:#5597eb;box-shadow:0 0 0 1px #5597eb}
+.skin-choice>input:checked+.design-system-card .skin-check{visibility:visible}
+.skin-choice>input:focus-visible+.design-system-card{outline:3px solid #78b2ff;outline-offset:3px}
+.design-system-title{display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:650;margin:12px 8px 4px}
+.design-system-card>small{display:block;font-size:11px;margin:0 8px;color:var(--soft);line-height:1.6}
+.design-preview{display:block;position:relative;height:110px;border-radius:13px;overflow:hidden}
+.design-preview-atlas{background:linear-gradient(145deg,#141d2c,#334153)}
+.design-preview-atlas i{position:absolute;inset:13px 12px auto;height:13px;background:#d9e7fd24;border-radius:4px}
+.design-preview-atlas b,.design-preview-atlas em{position:absolute;top:38px;bottom:14px;border:1px solid #a9c3e333;border-radius:6px;background:#d9e7fd12}
+.design-preview-atlas b{left:12px;width:46%}.design-preview-atlas em{right:12px;width:30%}
+.design-preview-liquid{background:radial-gradient(ellipse at 16% 80%,#7bd3f4,transparent 65%),radial-gradient(ellipse at 82% 0%,#bfb5ed,transparent 70%),linear-gradient(120deg,#cde5ed,#395c86)}
+.design-preview-liquid i{position:absolute;inset:15px 24px auto;height:22px;background:linear-gradient(120deg,#ffffff94,#ffffff20);border:1px solid #ffffff90;border-radius:30px;box-shadow:0 5px 15px #12345625,inset 0 1px 1px #fff}
+.design-preview-liquid b,.design-preview-liquid em{position:absolute;top:50px;bottom:12px;border:1px solid #ffffff90;border-radius:16px;background:linear-gradient(140deg,#ffffff90,#ffffff16);box-shadow:0 5px 14px #12345624,inset 0 1px 1px #fff}
+.design-preview-liquid b{left:22px;width:42%}.design-preview-liquid em{right:20px;width:28%}
+.appearance-custom-heading{display:flex;justify-content:space-between;align-items:center;margin:0 0 12px}.appearance-custom-heading h3{margin:0;font-size:14px}.appearance-custom-heading small{font-size:11px;color:var(--soft)}
+.appearance-section{border:1px solid var(--line);border-radius:15px;margin:10px 0;background:color-mix(in srgb,var(--white) 60%,transparent);overflow:clip}
+.appearance-section>summary{display:flex;align-items:center;gap:10px;min-height:58px;padding:12px 16px;box-sizing:border-box;cursor:pointer;list-style:none;font-size:13px;font-weight:600}
+.appearance-section>summary::-webkit-details-marker{display:none}.appearance-section>summary:focus-visible{outline:3px solid #78b2ff;outline-offset:-4px;border-radius:14px}
+.appearance-selection{margin-left:auto;color:var(--soft);font-size:11px;font-weight:400;text-align:right}.appearance-chevron{color:var(--soft);transition:transform .2s}.appearance-section[open] .appearance-chevron{transform:rotate(180deg)}
+#settingsDialog .appearance-section .skin-group{border:0;margin:0;padding:0 16px 18px}.appearance-section .skin-group>legend{display:none}
+.appearance-section .skin-options[hidden]{display:none}
+@media(max-width:450px){.design-system-options{gap:10px}.design-preview{height:92px}.design-system-title{font-size:13px;margin-inline:5px}.design-system-card>small{font-size:10px;margin-inline:5px}}
 #settingsDialog{width:min(620px,calc(100vw - 24px));padding:24px;scrollbar-width:thin}
 #settingsDialog>.line:first-child{position:sticky;top:-24px;z-index:2;background:var(--white);margin:-24px -24px 0;padding:22px 24px 14px;border-bottom:1px solid var(--line)}
 #settingsDialog>.line:nth-child(2){margin-top:18px}

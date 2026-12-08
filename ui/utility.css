@@ -1,0 +1,5 @@
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css";
+@source "./vendor/liquid-glass";
+@source "./atlas-liquid.tsx";
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));

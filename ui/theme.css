@@ -1,0 +1,81 @@
+/* Atlas composition and readable data surfaces; optics live in the upstream kit. */
+html[data-design-system=liquid] body{--paper:#e8eef5;--white:#f5f8fc;--ink:#203047;--soft:#60728a;--line:#bdd0e147;--orange:#0877da;--lg-panel:rgba(248,251,255,.76);--lg-border:rgba(255,255,255,.72);--lg-shadow:0 12px 40px #3f608513,0 1px 0 #fff9 inset;background:#dce7f0;color:var(--ink)}
+html[data-design-system=liquid][data-theme=dark] body{--paper:#152334;--white:#1b2a3b;--ink:#e8f2ff;--soft:#a2b5cc;--line:#b1d1f01e;--orange:#78bbff;--lg-panel:rgba(22,36,53,.82);--lg-border:rgba(193,220,255,.18);--lg-shadow:0 14px 44px #00000024,0 1px 0 #e7f3ff0d inset;background:#0b1726}
+.atlas-liquid-wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 7% 14%,#b0ddee 0,transparent 52%),radial-gradient(ellipse at 96% 30%,#bbc7e7 0,transparent 51%),linear-gradient(145deg,#d9e8ee,#d8e1ef 60%,#d2e9ea)}
+html[data-theme=dark] .atlas-liquid-wallpaper{background:radial-gradient(ellipse at 8% 5%,#153c52 0,transparent 55%),radial-gradient(ellipse at 100% 24%,#282a4b 0,transparent 50%),linear-gradient(145deg,#101d30,#101b2b 65%,#102c38)}
+html[data-design-system=liquid] body{isolation:isolate}
+html[data-design-system=liquid][data-skin=sky] .atlas-liquid-wallpaper{display:none}
+html[data-design-system=liquid] body>header{position:sticky;top:12px;margin:12px clamp(12px,2.2vw,36px) 0;border:1px solid var(--lg-border);border-radius:28px;background:color-mix(in srgb,var(--lg-panel) 85%,transparent);box-shadow:var(--lg-shadow);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);color:var(--ink)}
+html[data-design-system=liquid][data-glass-clarity=clear] body>header{backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-design-system=liquid] .top{max-width:1490px;min-height:68px;padding:10px 22px;gap:18px;box-sizing:border-box}
+html[data-design-system=liquid] .brand{font-size:19px;letter-spacing:-.6px;white-space:nowrap}
+html[data-design-system=liquid] .top .right{color:var(--soft)}
+html[data-design-system=liquid] .mark{border-radius:10px;background:linear-gradient(150deg,#a4e4f6,#5b9ae4 55%,#627dd3);box-shadow:inset 0 1px 2px #ffffffa0,0 3px 8px #205aa433}
+html[data-design-system=liquid] main{max-width:1480px;padding-inline:clamp(16px,3.8vw,60px)}
+html[data-design-system=liquid] #nav{background:transparent;padding:0;min-width:0;max-width:100%;border-radius:24px}
+.liquid-nav{display:flex;align-items:center;gap:8px;max-width:100%}
+html[data-design-system=liquid] #nav .liquid-nav a{font-family:var(--sans);text-decoration:none;color:var(--ink);min-width:0;letter-spacing:-.15px;border-radius:999px;font-size:13px}
+html[data-design-system=liquid] #nav .liquid-nav a[aria-current=page]{background:#2c83dd;color:#fff}
+html[data-design-system=liquid][data-theme=dark] #nav .liquid-nav a[aria-current=page]{background:#568dd0}
+html[data-design-system=liquid][data-theme] :is(.surface,.hero){border:1px solid var(--lg-border);border-radius:26px;background:var(--lg-panel);color:var(--ink);box-shadow:var(--lg-shadow);padding:24px}
+html[data-design-system=liquid] body.atlas-home .surface{border-radius:26px;box-shadow:var(--lg-shadow);border-color:var(--lg-border);background:var(--lg-panel)}
+html[data-design-system=liquid] .studio-board,html[data-design-system=liquid] .panels,html[data-design-system=liquid] .split,html[data-design-system=liquid] .library{gap:20px}
+html[data-design-system=liquid] .atlas-home .head{border-radius:30px;min-height:220px;margin-top:26px;margin-bottom:20px;overflow:hidden;border:1px solid var(--lg-border);box-shadow:0 16px 40px #162c4814}
+html[data-design-system=liquid] .head h1{font-weight:620;letter-spacing:-1.8px}
+html[data-design-system=liquid] .atlas-home .head h1{font-size:clamp(42px,5.6vw,76px)}
+html[data-design-system=liquid] .atlas-home .summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;background:transparent;border:0;box-shadow:none;border-radius:0;padding:0;margin:0 0 22px;overflow:visible}
+html[data-design-system=liquid] .atlas-home .summary .stat{padding:22px!important;border:1px solid var(--lg-border);border-radius:24px;background:var(--lg-panel);box-shadow:var(--lg-shadow);overflow:visible;min-height:133px;color:var(--ink)}
+html[data-design-system=liquid] .summary .stat strong{font-size:clamp(32px,3.4vw,46px);font-weight:580;letter-spacing:-1.5px;margin:10px 0 5px;color:var(--ink)}
+html[data-design-system=liquid] .summary .stat small{color:var(--soft)}
+html[data-design-system=liquid] .stat-symbol{border-radius:50%}
+html[data-design-system=liquid] h2{font-weight:620;letter-spacing:-.5px;font-size:21px}
+html[data-design-system=liquid] .volume-panel{margin-bottom:22px}
+html[data-design-system=liquid] .track{height:6px;border-radius:999px;background:color-mix(in srgb,var(--ink) 8%,transparent)}
+html[data-design-system=liquid] .fill{background:linear-gradient(90deg,#6bbedc,#638be0)}
+html[data-design-system=liquid] .fill.hot{background:linear-gradient(90deg,#ffd086,#e6a456)}
+html[data-design-system=liquid] .mount code,html[data-design-system=liquid] .mount .mono{color:var(--ink)}
+html[data-design-system=liquid] .tools{gap:8px;align-items:center}
+html[data-design-system=liquid][data-theme] :is(.outline,.tab,.chip){min-height:36px;border:1px solid var(--lg-border);border-radius:999px;background:color-mix(in srgb,var(--white) 60%,transparent);color:var(--ink);padding:8px 16px}
+html[data-design-system=liquid] :is(.tab,.chip)[aria-pressed=true]{background:#3985d9;color:white}
+html[data-design-system=liquid] :is(input:not([type=radio]):not([type=checkbox]):not([type=range]),select,textarea){border-color:var(--lg-border);border-radius:14px;background:color-mix(in srgb,var(--white) 78%,transparent);color:var(--ink)}
+html[data-design-system=liquid] .studio-switch{background:transparent;padding:0;max-width:100%}
+.atlas-liquid-tabs{display:block;max-width:100%;min-width:0}.atlas-liquid-tabs>div{max-width:100%;flex-wrap:wrap}
+html[data-design-system=liquid] .scroll th{background:color-mix(in srgb,var(--paper) 70%,transparent);font-size:11px;font-weight:600;letter-spacing:.025em;color:var(--soft);padding-block:14px}
+html[data-design-system=liquid] .scroll td{padding-block:15px;border-color:var(--line)}
+html[data-design-system=liquid] .scroll tbody tr:hover{background:color-mix(in srgb,#6dace8 7%,transparent)}
+html[data-design-system=liquid] .scrolllist .job{border-radius:16px;margin:6px 0;border:1px solid transparent;padding:13px}
+html[data-design-system=liquid] .scrolllist .job.chosen{border-color:#75a5dd55;background:color-mix(in srgb,#6ca6e3 15%,transparent)}
+html[data-design-system=liquid] .run-metric{border-radius:18px;background:color-mix(in srgb,var(--white) 70%,transparent)}
+html[data-design-system=liquid] .chart-detail{border-radius:14px;background:color-mix(in srgb,var(--paper) 70%,transparent)}
+html[data-design-system=liquid] #accountMenu{border:1px solid var(--lg-border);border-radius:22px;background:var(--lg-panel);box-shadow:0 16px 50px #051b3a33;padding:8px}
+html[data-design-system=liquid] #accountMenu :is(button,a){border-radius:14px;color:var(--ink);min-height:42px;padding:10px 14px}
+html[data-design-system=liquid] #accountMenu #logout{color:#e2737a}
+html[data-design-system=liquid] dialog{border:1px solid var(--lg-border);border-radius:28px;background:var(--lg-panel);color:var(--ink);box-shadow:0 28px 100px #06152d55}
+html[data-design-system=liquid] dialog::backdrop{background:#07152c52;backdrop-filter:blur(9px)}
+html[data-design-system=liquid][data-glass-clarity=clear] dialog::backdrop{backdrop-filter:none!important}
+html[data-design-system=liquid] #settingsDialog{width:min(700px,calc(100vw - 24px));padding:28px;background:var(--white)}
+html[data-design-system=liquid] #settingsDialog>.line:first-child{top:-28px;margin:-28px -28px 0;padding:24px 28px 18px;background:var(--white);z-index:4}
+html[data-design-system=liquid] .appearance-section{border-color:var(--lg-border);border-radius:20px;background:color-mix(in srgb,var(--paper) 55%,transparent);overflow:visible}
+html[data-design-system=liquid] .appearance-section>summary{min-height:62px;border-radius:20px;font-size:14px}
+html[data-design-system=liquid] .design-system-card{background:color-mix(in srgb,var(--paper) 40%,transparent);border-radius:22px}
+html[data-design-system=liquid] .skin-option-body{border-radius:18px;background:var(--white)}
+html[data-design-system=liquid] .skin-preview{border-radius:13px}
+.atlas-liquid-control{position:relative;isolation:isolate}
+.atlas-liquid-surface{position:absolute;inset:0;border-radius:inherit;z-index:-1;pointer-events:none;background:inherit;border:inherit;box-sizing:border-box;isolation:isolate}
+.atlas-liquid-select{min-width:0;max-width:100%;flex:1}.atlas-liquid-select>div{width:100%;max-width:100%}
+#settingsDialog .atlas-liquid-select{margin-left:auto;max-width:66%;flex:0 1 260px}
+#settingsDialog .atlas-liquid-select>div>:first-child:not(button){position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.atlas-liquid-input{flex:1;min-width:160px}.atlas-liquid-input>div{width:100%}
+html[data-design-system=liquid] :is(#finder,#assetFinder)>button{min-height:48px}
+html[data-design-system=liquid] [data-liquid-native]{display:none!important}
+html[data-design-system=liquid] [data-glass-host]{font-family:var(--sans)}
+html[data-design-system=liquid] [data-glass-popup]{font-family:var(--sans);z-index:30}
+html[data-design-system=liquid] .atlas-liquid-card{padding:22px;border-radius:24px;min-height:133px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;text-align:left;width:100%;color:var(--ink)}
+.atlas-liquid-card .liquid-stat-label{font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}.liquid-stat-label i{width:7px;height:7px;border-radius:50%;background:var(--stat-color,#6caeff)}
+.atlas-liquid-card strong{font-size:42px;font-weight:570;letter-spacing:-1.6px;line-height:1.15;margin-top:9px}.atlas-liquid-card small{font-size:11px;color:var(--soft);margin-top:6px}
+.liquid-stat-slot{min-width:0;position:relative}
+html[data-design-system=liquid] .atlas-liquid-button-slot{display:contents}
+@media(max-width:1050px){html[data-design-system=liquid] .top{display:grid;grid-template-columns:1fr auto;gap:8px}.liquid-nav{justify-content:center}html[data-design-system=liquid] #nav{grid-column:1/-1;grid-row:2;width:100%}html[data-design-system=liquid] .top .right{grid-column:2;grid-row:1;display:flex}}
+@media(max-width:700px){html[data-design-system=liquid] body>header{top:6px;margin:6px 8px 0;border-radius:24px}html[data-design-system=liquid] .top{padding:10px;gap:7px}.liquid-nav{gap:6px;justify-content:space-between;flex-wrap:wrap}html[data-design-system=liquid] #nav .liquid-nav a{padding-inline:10px;font-size:11px;flex:1}html[data-design-system=liquid] .brand{font-size:17px}html[data-design-system=liquid] .atlas-home .head{min-height:230px;border-radius:24px;margin-top:18px}html[data-design-system=liquid][data-atlas-theme=interstellar] .atlas-home .head{min-height:300px}html[data-design-system=liquid] .atlas-home .summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.atlas-liquid-card{min-height:125px!important;padding:18px!important}.atlas-liquid-card strong{font-size:36px}html[data-design-system=liquid] .surface,html[data-design-system=liquid] .hero{padding:18px;border-radius:22px}html[data-design-system=liquid] #settingsDialog{padding:20px;border-radius:24px}html[data-design-system=liquid] #settingsDialog>.line:first-child{top:-20px;margin:-20px -20px 0;padding:18px 20px}html[data-design-system=liquid] .studio-board{gap:16px}}
+@media(prefers-reduced-motion:reduce){.appearance-chevron{transition:none}}
+@media(prefers-reduced-transparency:reduce){html[data-design-system=liquid] body{--lg-panel:var(--white)}}

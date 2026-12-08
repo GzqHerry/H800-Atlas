@@ -26,6 +26,7 @@
   const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
   const state = {};
   function load() {
+    state.designSystem = read('h800-design-system', 'atlas') === 'liquid' ? 'liquid' : 'atlas';
     const legacySnow = read('h800-atlas-theme', '') === 'snow';
     for (const group of groups) {
       let value = read(group.key, group.id === 'weather' && legacySnow ? 'snow' : group.fallback);
@@ -48,20 +49,41 @@
   host.innerHTML = groups.map((group, i) => `<fieldset class="skin-group"><legend><span>0${i + 1}</span>${group.label}</legend><div class="skin-options">${group.options.map(([value, label, detail, preview]) => `<label class="skin-choice"><input type="radio" name="${group.id}" value="${value}"><span class="skin-option-body"><span class="skin-preview preview-${preview}" aria-hidden="true"><i></i></span><span class="skin-option-label">${label}<span class="skin-check" aria-hidden="true">✓</span></span><small>${detail}</small></span></label>`).join('')}</div>${group.id === 'skin' ? '<div class="skin-extra" id="skyCityRow" hidden><label for="skyCity">观星城市</label><select id="skyCity" class="theme" aria-describedby="skyNote"></select><p id="skyNote">朝北仰望，白天星光渐隐，夜晚显现。不含天气与光污染。</p></div>' : group.id === 'weather' ? '<div class="skin-extra snow-options" id="snowOptions" hidden><label><input type="checkbox" id="snowMotion">飘雪动画</label><label><input type="checkbox" id="snowSettle">组件积雪</label><button type="button" class="link" id="snowClear">清除积雪</button><p id="snowMotionNote">雪在表面逐渐堆积、压实并向内沉积，菜单与操作区域保持清晰。</p></div>' : ''}</fieldset>`).join('');
   host.querySelector('input[name="components"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra" id="glassClarityRow" hidden><label for="glassClarity">背景清晰度</label><select id="glassClarity" class="theme" aria-describedby="glassClarityNote"><option value="clear">清晰</option><option value="blur">模糊</option></select><p id="glassClarityNote">清晰保留星空细节，模糊呈现磨砂玻璃效果。</p></div>');
   const glassClaritySelect = document.getElementById('glassClarity');
+  const sectionLabels = ['背景与星空', '材质与清晰度', '封面场景', '天气与动效'];
+  for (const [index, fieldset] of [...host.querySelectorAll('.skin-group')].entries()) {
+    const details = document.createElement('details');
+    details.className = 'appearance-section'; details.name = 'atlas-customization';
+    details.dataset.appearanceGroup = groups[index].id;
+    details.innerHTML = `<summary><span>${sectionLabels[index]}</span><small class="appearance-selection"></small><span class="appearance-chevron" aria-hidden="true">⌄</span></summary>`;
+    fieldset.before(details); details.append(fieldset);
+    fieldset.setAttribute('aria-label', sectionLabels[index]);
+  }
+  host.insertAdjacentHTML('afterbegin', `<fieldset class="design-system-group"><legend>整体主题</legend><p>选择整套界面语言，再按需调整细节。</p><div class="design-system-options">
+    <label class="skin-choice"><input type="radio" name="designSystem" value="atlas"><span class="design-system-card"><span class="design-preview design-preview-atlas" aria-hidden="true"><i></i><b></b><em></em></span><span class="design-system-title">Atlas 经典<span class="skin-check" aria-hidden="true">✓</span></span><small>熟悉的工作台 · 自由搭配材质</small></span></label>
+    <label class="skin-choice"><input type="radio" name="designSystem" value="liquid"><span class="design-system-card"><span class="design-preview design-preview-liquid" aria-hidden="true"><i></i><b></b><em></em></span><span class="design-system-title">Liquid Glass<span class="skin-check" aria-hidden="true">✓</span></span><small>液态控件 · 折射光感 · 全站主题</small></span></label>
+    </div><p class="design-system-note" id="designSystemNote" role="status"></p></fieldset><div class="appearance-custom-heading"><h3>个性化细节</h3><small>按需展开</small></div>`);
+  document.querySelector('#settingsDialog>.appearance-note').textContent = '先选择整体主题，背景、封面与天气可以继续独立搭配。';
+  document.getElementById('appearanceReset').textContent = '恢复经典默认';
   const citySelect = document.getElementById('skyCity');
   for (const [value, [name]] of Object.entries(cities)) citySelect.add(new Option(name, value));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   function apply() {
+    root.dataset.designSystem = state.designSystem;
     for (const group of groups) {
-      root.dataset[group.id] = state[group.id];
+      root.dataset[group.id] = group.id === 'components' && state.designSystem === 'liquid' ? 'liquid' : state[group.id];
       for (const input of host.querySelectorAll(`input[name="${group.id}"]`)) input.checked = input.value === state[group.id];
+      const details = host.querySelector(`[data-appearance-group="${group.id}"]`);
+      details.querySelector('.appearance-selection').textContent = group.id === 'components' && state.designSystem === 'liquid' ? `Liquid Glass · ${state.glassClarity === 'blur' ? '模糊' : '清晰'}` : group.options.find(option => option[0] === state[group.id])[1];
     }
+    for (const input of host.querySelectorAll('input[name="designSystem"]')) input.checked = input.value === state.designSystem;
+    document.getElementById('designSystemNote').textContent = state.designSystem === 'liquid' ? 'Liquid Glass 已应用到导航、筛选、操作与设置。你的背景、封面和天气继续保留。' : '经典布局与组件风格。切换主题不会清除你的个性化设置。';
+    host.querySelector('[data-appearance-group="components"] .skin-options').hidden = state.designSystem === 'liquid';
     root.dataset.skyCity = state.skyCity;
     root.dataset.snowMotion = String(state.snowMotion);
     root.dataset.snowSettle = String(state.snowSettle);
     root.dataset.glassClarity = state.glassClarity;
     glassClaritySelect.value = state.glassClarity;
-    document.getElementById('glassClarityRow').hidden = state.components !== 'glass';
+    document.getElementById('glassClarityRow').hidden = state.components !== 'glass' && state.designSystem !== 'liquid';
     citySelect.value = state.skyCity;
     document.getElementById('skyCityRow').hidden = state.skin !== 'sky';
     document.getElementById('snowOptions').hidden = state.weather !== 'snow';
@@ -73,6 +95,7 @@
   host.addEventListener('change', event => {
     const input = event.target, group = groups.find(item => item.id === input.name);
     if (group) { state[group.id] = input.value; save(group.key, input.value); }
+    else if (input.name === 'designSystem') { state.designSystem = input.value; save('h800-design-system', input.value); }
     else if (input === citySelect) { state.skyCity = input.value; save('h800-sky-city', input.value); }
     else if (input === glassClaritySelect) { state.glassClarity = input.value; save('h800-glass-clarity', input.value); }
     else if (input.id === 'snowMotion' || input.id === 'snowSettle') {
@@ -83,10 +106,11 @@
   });
   document.getElementById('snowClear').onclick = () => window.dispatchEvent(new Event('atlas-snow-clear'));
   document.getElementById('appearanceReset').onclick = () => {
+    state.designSystem = 'atlas'; save('h800-design-system', 'atlas');
     for (const group of groups) { state[group.id] = group.fallback; save(group.key, group.fallback); }
     apply();
   };
-  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle', 'h800-glass-clarity'];
+  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle', 'h800-glass-clarity', 'h800-design-system'];
   addEventListener('storage', event => { if (!event.key || keys.includes(event.key)) { load(); apply(); } });
   reduced.addEventListener('change', apply);
   window.atlasAppearance = { cities };
