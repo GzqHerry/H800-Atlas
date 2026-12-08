@@ -17,7 +17,7 @@
     ] },
     { id: 'atlasTheme', key: 'h800-atlas-theme', label: 'Atlas 场景', fallback: 'default', options: [
       ['default', '月球基地', '经典月球基地贴图', 'lunar'], ['mars', '火星雪原', '覆雪的火星探索基地', 'winter'],
-      ['interstellar', '星际穿越', '永恒号空间站与虫洞', 'interstellar']
+      ['interstellar', '星际穿越', '永恒号 · 深空航行', 'interstellar']
     ] },
     { id: 'weather', key: 'h800-weather', label: '天气特效', fallback: 'none', options: [
       ['none', '无', '只展示场景，不添加天气', 'weather-clear'], ['snow', '大雪', '可搭配任意基地场景', 'weather-snow']
