@@ -1,0 +1,11 @@
+Interstellar | Endurance [High Fidelity]
+Author: devPilot (https://sketchfab.com/devPilot0615)
+Source: https://sketchfab.com/3d-models/interstellar-endurance-high-fidelity-e6c8117c8a994e0e9550f81b2ee8b6fc
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Retrieved GLB from the public model redistribution in:
+https://github.com/BarathKumarpm/Interstellar_Docking_Threejs/blob/main/public/interstellar__endurance_high_fidelity.glb
+The original GLB asset.extras confirms the same author, model source and CC-BY-4.0 license.
+Modifications by H800 Atlas: deduplication, flattened transforms, merged primitives, quantization and meshopt compression. Original textures retained. Custom lighting, camera and axial animation. No movie footage included.
+Original GLB SHA256: eb9c2c4ac481a3ff896450a27a80f1e07e9ff0a79c1d5e0beb0aecc7f175fd75
+Optimized GLB SHA256: c5f4b9a27820080288bacb00320c20ebb4868c6cb6890ac4b582ef51b8479ade

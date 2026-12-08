@@ -17,7 +17,7 @@
     ] },
     { id: 'atlasTheme', key: 'h800-atlas-theme', label: 'Atlas 场景', fallback: 'default', options: [
       ['default', '月球基地', '经典月球基地贴图', 'lunar'], ['mars', '火星雪原', '覆雪的火星探索基地', 'winter'],
-      ['interstellar', '星际穿越', '永恒号 · 深空航行', 'interstellar']
+      ['interstellar', '星际穿越', '永恒号 · 三维深空航行', 'interstellar']
     ] },
     { id: 'weather', key: 'h800-weather', label: '天气特效', fallback: 'none', options: [
       ['none', '无', '只展示场景，不添加天气', 'weather-clear'], ['snow', '大雪', '可搭配任意基地场景', 'weather-snow']
@@ -50,7 +50,7 @@
   host.innerHTML = groups.map((group, i) => `<fieldset class="skin-group"><legend><span>0${i + 1}</span>${group.label}</legend><div class="skin-options">${group.options.map(([value, label, detail, preview]) => `<label class="skin-choice"><input type="radio" name="${group.id}" value="${value}"><span class="skin-option-body"><span class="skin-preview preview-${preview}" aria-hidden="true"><i></i></span><span class="skin-option-label">${label}<span class="skin-check" aria-hidden="true">✓</span></span><small>${detail}</small></span></label>`).join('')}</div>${group.id === 'skin' ? '<div class="skin-extra" id="skyCityRow" hidden><label for="skyCity">观星城市</label><select id="skyCity" class="theme" aria-describedby="skyNote"></select><p id="skyNote">朝北仰望，白天星光渐隐，夜晚显现。不含天气与光污染。</p></div>' : group.id === 'weather' ? '<div class="skin-extra snow-options" id="snowOptions" hidden><label><input type="checkbox" id="snowMotion">飘雪动画</label><label><input type="checkbox" id="snowSettle">组件积雪</label><button type="button" class="link" id="snowClear">清除积雪</button><p id="snowMotionNote">雪在表面逐渐堆积、压实并向内沉积，菜单与操作区域保持清晰。</p></div>' : ''}</fieldset>`).join('');
   host.querySelector('input[name="components"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra" id="glassClarityRow" hidden><label for="glassClarity">背景清晰度</label><select id="glassClarity" class="theme" aria-describedby="glassClarityNote"><option value="clear">清晰</option><option value="blur">模糊</option></select><p id="glassClarityNote">清晰保留星空细节，模糊呈现磨砂玻璃效果。</p></div>');
   const glassClaritySelect = document.getElementById('glassClarity');
-  host.querySelector('input[name="atlasTheme"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra snow-options" id="stationSpinRow" hidden><label><input type="checkbox" id="stationSpin">空间站旋转</label><p id="stationSpinNote"></p></div>');
+  host.querySelector('input[name="atlasTheme"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra snow-options" id="stationSpinRow" hidden><label><input type="checkbox" id="stationSpin">空间站旋转</label><p id="stationSpinNote"></p><p id="stationModelCredit">3D 模型：<a href="https://sketchfab.com/3d-models/interstellar-endurance-high-fidelity-e6c8117c8a994e0e9550f81b2ee8b6fc" target="_blank" rel="noopener noreferrer">devPilot</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p></div>');
   const sectionLabels = ['背景与星空', '材质与清晰度', '封面场景', '天气与动效'];
   for (const [index, fieldset] of [...host.querySelectorAll('.skin-group')].entries()) {
     const details = document.createElement('details');
@@ -69,6 +69,13 @@
   const citySelect = document.getElementById('skyCity');
   for (const [value, [name]] of Object.entries(cities)) citySelect.add(new Option(name, value));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  function updateStationNote() {
+    document.getElementById('stationSpinNote').textContent = root.dataset.stationRenderer === 'fallback'
+      ? '当前设备无法显示 3D，已保留静态空间站贴图。'
+      : reduced.matches ? '系统已开启减少动态效果，三维空间站暂时静止。'
+      : '三维永恒号绕自身轴线旋转，舱段与光影随角度自然变化。';
+  }
+  document.addEventListener('atlas-station-status', updateStationNote);
   function apply() {
     root.dataset.designSystem = state.designSystem;
     for (const group of groups) {
@@ -87,7 +94,7 @@
     root.dataset.stationSpin = String(state.stationSpin);
     document.getElementById('stationSpinRow').hidden = state.atlasTheme !== 'interstellar';
     document.getElementById('stationSpin').checked = state.stationSpin;
-    document.getElementById('stationSpinNote').textContent = reduced.matches ? '系统已开启减少动态效果，空间站暂时静止。' : '空间站绕中心缓慢旋转，可随时暂停。';
+    updateStationNote();
     glassClaritySelect.value = state.glassClarity;
     document.getElementById('glassClarityRow').hidden = state.components !== 'glass' && state.designSystem !== 'liquid';
     citySelect.value = state.skyCity;

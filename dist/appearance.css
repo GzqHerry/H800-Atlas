@@ -89,19 +89,18 @@ html[data-components=glass] #settingsDialog>.line:first-child{background:var(--g
 :root{--atlas-winter-scene:url("data:image/webp;base64,__ATLAS_WINTER_SCENE__")}
 :root{--atlas-interstellar-scene:url("data:image/webp;base64,__ATLAS_INTERSTELLAR_SCENE__")}
 html[data-atlas-theme=interstellar] .atlas-home .head{background:#050608}
-html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;background:var(--atlas-interstellar-scene) no-repeat center/contain;mix-blend-mode:lighten;mask-image:radial-gradient(ellipse 48% 62% at 49.33% 48.76%,#000 75%,transparent 100%);transform-origin:49.33% 48.76%;animation:atlas-station-turn 60s linear infinite;pointer-events:none}
-/* Keep the photographed ring's projection fixed: P · rotation · inverse(P).
-   The twelve module centres fit an ellipse at (947,702) in the 1920×1440 photo,
-   with a 15.4deg minor-axis angle and a .815 minor/major ratio. This is a planar
-   approximation: a photograph cannot supply changing 3D depth or occlusion. */
-@keyframes atlas-station-turn{from{transform:rotate(15.4deg) scaleX(.815) rotate(0deg) scaleX(1.226993865) rotate(-15.4deg)}to{transform:rotate(15.4deg) scaleX(.815) rotate(360deg) scaleX(1.226993865) rotate(-15.4deg)}}
-html[data-station-spin=false] .atlas-home .head::before,html[data-appearance-paused=true] .atlas-home .head::before{animation-play-state:paused}
-@media(prefers-reduced-motion:reduce){html[data-atlas-theme=interstellar] .atlas-home .head::before{animation-play-state:paused}}
+html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;background:var(--atlas-interstellar-scene) no-repeat center/contain;mix-blend-mode:lighten;mask-image:radial-gradient(ellipse 48% 62% at 49.33% 48.76%,#000 75%,transparent 100%);pointer-events:none}
+/* Static photo fallback until the first real WebGL frame has rendered. */
+html[data-atlas-theme=interstellar] .atlas-home .head[data-station-ready]::before{display:none}
+.atlas-station-3d{display:none;position:absolute!important;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;z-index:0!important;pointer-events:none;contain:layout paint}
+html[data-atlas-theme=interstellar] .atlas-home .atlas-station-3d{display:block}
+.atlas-station-3d canvas{display:block;width:100%;height:100%}
+#stationModelCredit a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 html[data-atlas-theme=interstellar] .atlas-home .head .page-name{text-shadow:0 2px 16px #0009}
 @media(min-width:701px){html[data-atlas-theme=interstellar] .atlas-home .head .right{position:absolute;right:24px;top:14px}}
 html[data-atlas-theme=mars] .atlas-home .head{background:#14283c}
 html[data-atlas-theme=mars] .atlas-home .head::before{display:block;inset:0;background:linear-gradient(90deg,rgba(9,18,31,.28),transparent 60%),var(--atlas-winter-scene) no-repeat center 52%/cover;mask-image:none}
 html[data-atlas-theme=mars] .atlas-home .head .page-name{text-shadow:0 2px 16px #081a35a6}
 .atlas-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
-@media(max-width:700px){html[data-atlas-theme=interstellar] .atlas-home .head{min-height:300px}html[data-atlas-theme=interstellar] .atlas-home .head::before{top:auto;right:16px;bottom:0;height:55%}}
+@media(max-width:700px){html[data-atlas-theme=interstellar] .atlas-home .head{min-height:300px}html[data-atlas-theme=interstellar] .atlas-home .head::before,.atlas-station-3d{top:auto;right:16px;bottom:0;height:55%}}
 @media(max-width:700px){#settingsDialog{padding:18px}.skin-options{gap:10px}.skin-preview{height:54px}.skin-option-label{font-size:12px;margin-inline:4px}.skin-option-body>small{font-size:10px;margin-inline:4px}#settingsDialog>.line:first-child{top:-18px;margin:-18px -18px 0;padding:18px}html[data-atlas-theme=mars] .atlas-home .head::before{background-image:linear-gradient(180deg,rgba(9,18,31,.65),rgba(9,18,31,.08) 72%),var(--atlas-winter-scene);background-position:center,78% top;background-size:auto,auto 135%}}
