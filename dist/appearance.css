@@ -25,7 +25,7 @@
 .preview-solid i::before,.preview-glass i::before{content:'';position:absolute;left:12px;top:10px;width:40%;height:3px;border-radius:2px;background:#e2eeffb0;box-shadow:0 9px 0 #c6dcf85c}
 .preview-lunar{background:#000 var(--lunar-cover) no-repeat right center/cover}
 .preview-winter{background:#29313d var(--atlas-winter-scene) 73% 52%/cover}
-.preview-interstellar{background:#050608 var(--atlas-interstellar-scene) no-repeat right 58%/auto 150%}
+.preview-interstellar{background:#050608 var(--atlas-interstellar-scene) no-repeat right center/auto 105%}
 .preview-weather-clear,.preview-weather-snow{background:linear-gradient(135deg,#19293e,#456079)}
 .preview-weather-clear i,.preview-weather-snow i{position:absolute;inset:28px 22px -10px;border:1px solid #adc9e655;border-radius:12px;background:#abc7e51c}
 .preview-weather-snow{background:radial-gradient(circle at 15% 24%,#f1f7ff 0 1px,transparent 2px),radial-gradient(circle at 45% 12%,#f1f7ff 0 1.5px,transparent 2.5px),radial-gradient(circle at 72% 38%,#f1f7ff 0 1px,transparent 2px),radial-gradient(circle at 88% 17%,#f1f7ff 0 1px,transparent 2px),linear-gradient(135deg,#19293e,#456079)}
@@ -59,11 +59,12 @@ html[data-components=glass] #settingsDialog>.line:first-child{background:var(--g
 :root{--atlas-winter-scene:url("data:image/webp;base64,__ATLAS_WINTER_SCENE__")}
 :root{--atlas-interstellar-scene:url("data:image/webp;base64,__ATLAS_INTERSTELLAR_SCENE__")}
 html[data-atlas-theme=interstellar] .atlas-home .head{background:#050608}
-html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0;background:linear-gradient(90deg,#050608 0%,transparent 55%),var(--atlas-interstellar-scene) no-repeat right top/auto 110%;mask-image:none}
+html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px 0 auto;width:auto;height:100%;aspect-ratio:16/9;max-width:100%;background:linear-gradient(180deg,#050608 0%,transparent 16%),var(--atlas-interstellar-scene) no-repeat center/contain;mask-image:linear-gradient(90deg,transparent,#000 32%,#000 88%,transparent)}
 html[data-atlas-theme=interstellar] .atlas-home .head .page-name{text-shadow:0 2px 16px #0009}
+@media(min-width:701px){html[data-atlas-theme=interstellar] .atlas-home .head .right{position:absolute;right:24px;top:14px}}
 html[data-atlas-theme=mars] .atlas-home .head{background:#14283c}
 html[data-atlas-theme=mars] .atlas-home .head::before{display:block;inset:0;background:linear-gradient(90deg,rgba(9,18,31,.28),transparent 60%),var(--atlas-winter-scene) no-repeat center 52%/cover;mask-image:none}
 html[data-atlas-theme=mars] .atlas-home .head .page-name{text-shadow:0 2px 16px #081a35a6}
 .atlas-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
-@media(max-width:700px){html[data-atlas-theme=interstellar] .atlas-home .head{min-height:280px}html[data-atlas-theme=interstellar] .atlas-home .head::before{background-image:linear-gradient(180deg,#050608bf,transparent 70%),var(--atlas-interstellar-scene);background-position:center,right bottom;background-size:auto,auto 75%}}
+@media(max-width:700px){html[data-atlas-theme=interstellar] .atlas-home .head{min-height:280px}html[data-atlas-theme=interstellar] .atlas-home .head::before{top:auto;right:0;bottom:0;height:58%;mask-image:linear-gradient(90deg,transparent,#000 25%)}}
 @media(max-width:700px){#settingsDialog{padding:18px}.skin-options{gap:10px}.skin-preview{height:54px}.skin-option-label{font-size:12px;margin-inline:4px}.skin-option-body>small{font-size:10px;margin-inline:4px}#settingsDialog>.line:first-child{top:-18px;margin:-18px -18px 0;padding:18px}html[data-atlas-theme=mars] .atlas-home .head::before{background-image:linear-gradient(180deg,rgba(9,18,31,.65),rgba(9,18,31,.08) 72%),var(--atlas-winter-scene);background-position:center,78% top;background-size:auto,auto 135%}}
