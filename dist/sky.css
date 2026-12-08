@@ -5,11 +5,7 @@ html[data-skin=sky] body{isolation:isolate;background:#e7edf6;--paper:#e9eef6;--
 html[data-skin=sky][data-theme=dark] body{background:#0b1322;--paper:#172235;--line:#36465d;--ink:#e9f0fc;--soft:#b2bfd3;--white:#1b293e}
 html[data-skin=sky] body>header{background:color-mix(in srgb,var(--white) 94%,transparent);color:var(--ink);border-color:var(--line)}
 html[data-skin=sky] :is(.surface,.hero,.atlas-home .summary){background:color-mix(in srgb,var(--white) 94%,transparent);border-color:var(--line);color:var(--ink)}
-html[data-skin=sky] .atlas-home .head{background:transparent;color:var(--ink);border-bottom:1px solid var(--line);border-radius:24px 24px 0 0}
-html[data-skin=sky] .atlas-home .head::before{display:none}
-html[data-skin=sky] .atlas-home .head :is(h1,#cover-meta,.right){color:var(--ink)}
-html[data-skin=sky] :is(.top .right,.head .right){color:var(--soft)}
-html[data-skin=sky] .atlas-home .head #mode{color:var(--ink);background:color-mix(in srgb,var(--white) 85%,transparent)}
+html[data-skin=sky] .top .right{color:var(--soft)}
 html[data-skin=sky] .atlas-home .summary .stat{background:transparent}
 html[data-skin=sky] .foot{padding-bottom:32px}
 #settingsDialog{max-height:calc(100dvh - 24px);overflow:auto}
@@ -17,4 +13,4 @@ html[data-skin=sky] .foot{padding-bottom:32px}
 #settingsDialog [hidden]{display:none}
 #settingsDialog select{max-width:65%;min-height:34px}
 #settingsDialog select:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
-@media(max-width:700px){.atlas-sky-caption{right:10px;bottom:5px;font-size:9px}html[data-skin=sky] .atlas-home .head{min-height:190px}}
+@media(max-width:700px){.atlas-sky-caption{right:10px;bottom:5px;font-size:9px}}
