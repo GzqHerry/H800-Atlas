@@ -89,8 +89,12 @@ html[data-components=glass] #settingsDialog>.line:first-child{background:var(--g
 :root{--atlas-winter-scene:url("data:image/webp;base64,__ATLAS_WINTER_SCENE__")}
 :root{--atlas-interstellar-scene:url("data:image/webp;base64,__ATLAS_INTERSTELLAR_SCENE__")}
 html[data-atlas-theme=interstellar] .atlas-home .head{background:#050608}
-html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;background:var(--atlas-interstellar-scene) no-repeat center/contain;mix-blend-mode:lighten;mask-image:radial-gradient(ellipse 48% 62% at 52.3% 50%,#000 75%,transparent 100%);transform-origin:52.3% 50%;animation:atlas-station-turn 60s linear infinite;pointer-events:none}
-@keyframes atlas-station-turn{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+html[data-atlas-theme=interstellar] .atlas-home .head::before{display:block;inset:0 150px auto auto;width:auto;height:100%;aspect-ratio:4/3;max-width:100%;background:var(--atlas-interstellar-scene) no-repeat center/contain;mix-blend-mode:lighten;mask-image:radial-gradient(ellipse 48% 62% at 49.33% 48.76%,#000 75%,transparent 100%);transform-origin:49.33% 48.76%;animation:atlas-station-turn 60s linear infinite;pointer-events:none}
+/* Keep the photographed ring's projection fixed: P · rotation · inverse(P).
+   The twelve module centres fit an ellipse at (947,702) in the 1920×1440 photo,
+   with a 15.4deg minor-axis angle and a .815 minor/major ratio. This is a planar
+   approximation: a photograph cannot supply changing 3D depth or occlusion. */
+@keyframes atlas-station-turn{from{transform:rotate(15.4deg) scaleX(.815) rotate(0deg) scaleX(1.226993865) rotate(-15.4deg)}to{transform:rotate(15.4deg) scaleX(.815) rotate(360deg) scaleX(1.226993865) rotate(-15.4deg)}}
 html[data-station-spin=false] .atlas-home .head::before,html[data-appearance-paused=true] .atlas-home .head::before{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){html[data-atlas-theme=interstellar] .atlas-home .head::before{animation-play-state:paused}}
 html[data-atlas-theme=interstellar] .atlas-home .head .page-name{text-shadow:0 2px 16px #0009}
