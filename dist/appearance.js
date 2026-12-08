@@ -16,7 +16,7 @@
       ['default', '默认', '清晰、实色的面板', 'solid'], ['glass', 'iOS 玻璃', '透过卡片看见背景', 'glass']
     ] },
     { id: 'atlasTheme', key: 'h800-atlas-theme', label: 'Atlas 主题', fallback: 'default', options: [
-      ['default', '默认 · 月球基地', '保留当前封面贴图', 'lunar'], ['snow', '大雪', '冬日封面、飘雪与积雪', 'winter']
+      ['default', '默认 · 月球基地', '保留当前封面贴图', 'lunar'], ['snow', '大雪 · 火星', '覆雪的火星探索基地', 'winter']
     ] }
   ];
   const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
