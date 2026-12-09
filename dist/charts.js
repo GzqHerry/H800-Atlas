@@ -349,9 +349,9 @@ async function loadUsage(){
  catch{errors.add(days)}
  finally{pending.delete(days);if(days===usageView.days)refreshUsageCard()}
 }
-// Retained for a future storage view; the overview slot now hosts reservations.
+// Checkpoint storage remains in the four-panel overview.
 function weightDistributionPanel(){
- return studioPanel('权重占用分布','各训练任务的存储占比','<div class="studio-switch">'+['H800','NAS'].map(s=>control('treestore',s,s,studio.store===s)).join('')+'</div>',storageMap());
+ return studioPanel('CKPTS 权重分布','各训练任务的存储占比','<div class="studio-switch">'+['H800','NAS'].map(s=>control('treestore',s,s,studio.store===s)).join('')+'</div>',storageMap());
 }
 const reservationView={data:null,gpu:null,pending:false,updated:0,error:false,gpuError:false};
 function reservationCards(node){
@@ -363,6 +363,45 @@ function reservationMean(nodes){
  return {value:cards.length?cards.reduce((s,c)=>s+c.utilization,0)/cards.length:null,known:cards.length,total};
 }
 function reservationPercent(value){return value==null?'—':Math.round(value)+'<small>%</small>'}
+function reservationTrend(node,reservation){
+ const d=efficiencyData,n=d?.nodes?.find(n=>n.name===node.name);
+ if(!n?.trend)return '<div class="reservation-history-empty">'+(d?.error?'24 小时历史暂时不可用':'等待 24 小时历史采样…')+'</div>';
+ const points=n.trend,count=points.length,segments=[];let segment=[];
+ for(let i=0;i<count;i++){
+  const v=points[i].mean;
+  if(v==null){if(segment.length)segments.push(segment);segment=[];continue}
+  segment.push([(i+.5)*600/count,110-v]);
+ }
+ if(segment.length)segments.push(segment);
+ const paths=segments.map(s=>{
+  const line=s.map(([x,y],i)=>(i?'L':'M')+x.toFixed(2)+','+y.toFixed(2)).join(' ');
+  return '<path class="reservation-trend-area" d="'+line+' L'+s.at(-1)[0].toFixed(2)+',110 L'+s[0][0].toFixed(2)+',110 Z"/><path class="reservation-trend-line" d="'+line+'"/>';
+ }).join('');
+ const start=reservation.startTs,x=start==null?null:Math.max(0,Math.min(600,(start-d.start)/(d.end-d.start)*600));
+ const mark=x>0&&x<600?'<line class="reservation-start-marker" x1="'+x+'" x2="'+x+'" y1="4" y2="116"/>':'';
+ const pre=x>0?'<rect class="reservation-before" x="0" y="0" width="'+x+'" height="120"/>':'';
+ const gaps=points.map((v,i)=>v.coverage<.9?'<rect class="reservation-trend-gap" x="'+(i*600/count)+'" y="114" width="'+(600/count)+'" height="4"/>':'').join('');
+ const time=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+ const began=start==null?'预约开始时间未知':start<=d.start?'预约开始早于当前窗口':start>=d.end?'预约尚未开始':'虚线：预约开始 '+time(start);
+ const stale=d.stale||Date.now()/1000-d.end>180;
+ return '<div class="reservation-history"><div class="reservation-history-metrics"><div><strong>'+reservationPercent(n.mean)+'</strong><span>24h 平均利用率</span></div><div><strong>'+reservationPercent(n.lowFraction==null?null:n.lowFraction*100)+'</strong><span>低利用卡时占比</span></div><span class="reservation-coverage">采样 '+Math.round(n.coverage*100)+'%</span></div><div class="reservation-plot" data-reservation-trend="'+attr(node.name)+'"><svg viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">'+[10,60,110].map(y=>'<line class="reservation-gridline" x1="0" x2="600" y1="'+y+'" y2="'+y+'"/>').join('')+paths+pre+mark+gaps+'<line class="reservation-trend-cursor" x1="599" x2="599" y1="0" y2="120"/></svg><div class="reservation-y-axis" aria-hidden="true"><span>100</span><span>50</span><span>0%</span></div><input class="reservation-trend-scrub" type="range" min="0" max="'+(count-1)+'" value="'+(count-1)+'" aria-label="'+attr(node.name+' 近24小时利用率，方向键查看每5分钟读数')+'"></div><div class="reservation-trend-axis"><span>'+chartTime(d.start)+'</span><span>'+time((d.start+d.end)/2)+'</span><span>'+chartTime(d.end)+'</span></div><div class="reservation-trend-readout">近 24 小时 · 5 分钟均值 · 悬停或点按查看</div><div class="reservation-window-note">'+esc(began)+(stale?' · 历史更新失败，显示 '+chartTime(d.end)+' 前的数据':'')+'</div></div>';
+}
+function showReservationTrend(plot,index){
+ const d=efficiencyData,n=d?.nodes?.find(n=>n.name===plot.dataset.reservationTrend),point=n?.trend?.[index];if(!point)return;
+ const input=plot.querySelector('input'),start=d.start+index*d.trendStep;
+ const message=chartTime(start)+'–'+new Date((start+d.trendStep)*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})+' · '+(point.mean==null?'无采样':point.mean.toFixed(1)+'%')+' · 覆盖 '+Math.round(point.coverage*100)+'%';
+ input.value=index;input.setAttribute('aria-valuetext',message);
+ plot.parentElement.querySelector('.reservation-trend-readout').textContent=message;
+ const line=plot.querySelector('.reservation-trend-cursor'),x=(index+.5)*600/n.trend.length;
+ line.setAttribute('x1',x);line.setAttribute('x2',x);plot.classList.add('inspecting');
+}
+document.addEventListener('pointermove',e=>{
+ const plot=e.target.closest('.reservation-plot');if(!plot||e.pointerType==='touch')return;
+ const box=plot.querySelector('svg').getBoundingClientRect(),count=Number(plot.querySelector('input').max)+1;
+ showReservationTrend(plot,Math.max(0,Math.min(count-1,Math.floor((e.clientX-box.left)/box.width*count))));
+});
+document.addEventListener('input',e=>{if(e.target.matches('.reservation-trend-scrub'))showReservationTrend(e.target.closest('.reservation-plot'),Number(e.target.value))});
+
 function reservationNode(node,reservation){
  const cards=reservationCards(node),avg=reservationMean([node]),jobs=node.jobs;
  const users=jobs?[...new Set(jobs.map(j=>j.user))]:[];
@@ -375,7 +414,7 @@ function reservationNode(node,reservation){
  }).join('');
  const owner=users.length?users.map(u=>personLabel(u,false)).join(''):jobs===null?'作业信息不可用':'暂无运行作业';
  const outside=jobs?.some(j=>j.reservation!==reservation.name);
- return '<div class="reservation-node"><div class="reservation-node-title"><b>'+esc(node.name)+'</b><span class="reservation-state '+tone+'">'+status+'</span></div><div class="reservation-node-data"><div><div class="reservation-gpus" role="group" aria-label="逐卡 GPU 实时利用率">'+slots+'</div><div class="reservation-allocation">GPU 已分配 <b>'+(node.allocated??'—')+' / '+(node.total??'—')+'</b></div></div><div class="reservation-util"><strong>'+reservationPercent(avg.value)+'</strong><small>实时 GPU'+(avg.known!==avg.total?' · '+avg.known+'/'+avg.total+' 张采样':'')+'</small></div></div><div class="reservation-occupants"><span>当前使用</span><div>'+owner+'</div></div>'+(outside?'<small class="reservation-caveat">含未关联此预约的作业</small>':'')+'</div>';
+ return '<div class="reservation-node"><div class="reservation-node-title"><b>'+esc(node.name)+'</b><span class="reservation-state '+tone+'">'+status+'</span></div><div class="reservation-node-data"><div><div class="reservation-gpus" role="group" aria-label="逐卡 GPU 实时利用率">'+slots+'</div><div class="reservation-allocation">GPU 已分配 <b>'+(node.allocated??'—')+' / '+(node.total??'—')+'</b></div></div><div class="reservation-util"><strong>'+reservationPercent(avg.value)+'</strong><small>实时 GPU'+(avg.known!==avg.total?' · '+avg.known+'/'+avg.total+' 张采样':'')+'</small></div></div>'+reservationTrend(node,reservation)+'<div class="reservation-occupants"><span>当前使用</span><div>'+owner+'</div></div>'+(outside?'<small class="reservation-caveat">含未关联此预约的作业</small>':'')+'</div>';
 }
 function reservationBody(){
  const data=reservationView.data;
@@ -389,26 +428,32 @@ function reservationBody(){
   const denied=r.users.length&&r.users.every(u=>u.startsWith('-'));
   const people=r.users.length?r.users.map(u=>personLabel(u.replace(/^[-+]/,''),false)).join(''):'未指定用户';
   const date=s=>s?s.replace('T',' ').slice(5,16):'未指定';
-  return '<article class="reservation-group"><div class="reservation-group-heading"><div><span class="reservation-eyebrow">'+(r.state==='ACTIVE'?'ACTIVE RESERVATION':'UPCOMING RESERVATION')+'</span><h3>'+esc(r.name)+'</h3></div><span class="reservation-count">'+r.nodes.length+' 节点</span></div><div class="reservation-access"><span>'+(denied?'除以下用户':'预约给')+'</span><div>'+people+'</div></div>'+(r.accounts||r.groups?'<p class="reservation-policy">'+esc([r.accounts?'账户：'+r.accounts:'',r.groups?'组：'+r.groups:''].filter(Boolean).join(' · '))+'</p>':'')+'<div class="reservation-node-list">'+r.nodes.map(n=>reservationNode(n,r)).join('')+'</div><footer><span>'+esc(date(r.start))+' — '+esc(date(r.end))+'</span><span>'+esc(r.partition||'不限分区')+'</span></footer></article>';
+  return '<article class="reservation-group" style="--reservation-span:'+Math.max(1,Math.min(3,r.nodes.length))+'"><div class="reservation-group-heading"><div><span class="reservation-eyebrow">'+(r.state==='ACTIVE'?'ACTIVE RESERVATION':'UPCOMING RESERVATION')+'</span><h3>'+esc(r.name)+'</h3></div><span class="reservation-count">'+r.nodes.length+' 节点</span></div><div class="reservation-access"><span>'+(denied?'除以下用户':'预约给')+'</span><div>'+people+'</div></div>'+(r.accounts||r.groups?'<p class="reservation-policy">'+esc([r.accounts?'账户：'+r.accounts:'',r.groups?'组：'+r.groups:''].filter(Boolean).join(' · '))+'</p>':'')+'<div class="reservation-node-list">'+r.nodes.map(n=>reservationNode(n,r)).join('')+'</div><footer><span>'+esc(date(r.start))+' — '+esc(date(r.end))+'</span><span>'+esc(r.partition||'不限分区')+'</span></footer></article>';
  }).join('')+'</div>';
  const gpuStamp=reservationView.gpu?.stamp;
- return html+'<div class="reservation-footnote"><span class="reservation-live-dot"></span><span>'+new Date(data.stamp*1000).toLocaleTimeString('zh-CN',{hour12:false})+' 预约更新 · '+(reservationView.gpuError?'GPU 更新失败':gpuStamp?'GPU '+new Date(gpuStamp*1000).toLocaleTimeString('zh-CN',{hour12:false}):'GPU 无采样')+' · 每 30 秒刷新</span></div><p class="reservation-method">利用率为节点物理 GPU 的实时计算忙碌度，包含空闲卡；已分配数量来自 Slurm。缺失采样不计为 0，部分资源预约仍展示整节点用量。</p>';
+ return html+'<div class="reservation-footnote"><span class="reservation-live-dot"></span><span>'+new Date(data.stamp*1000).toLocaleTimeString('zh-CN',{hour12:false})+' 预约更新 · '+(reservationView.gpuError?'GPU 更新失败':gpuStamp?'GPU '+new Date(gpuStamp*1000).toLocaleTimeString('zh-CN',{hour12:false}):'GPU 无采样')+' · 每 30 秒刷新</span></div><p class="reservation-method">利用率为节点物理 GPU 的实时计算忙碌度，包含空闲卡；已分配数量来自 Slurm。缺失采样不计为 0，部分资源预约仍展示整节点用量。趋势为 5 分钟均值，低利用卡时占比指有效采样中利用率低于 10% 的比例；图底短线标记覆盖不足 90% 的时段。灰色区域为预约开始前，24h 指标仍按完整窗口统计。</p>';
 }
 function reservationPanel(){
- return '<section id="reservationPanel" class="surface studio-card reservation-panel" aria-label="节点预约"><div class="studio-heading"><div><h2>节点预约</h2><small>预留给谁，正在如何使用</small></div>'+button('reservationrefresh','1','刷新','reservation-refresh','aria-label="刷新节点预约"'+(reservationView.pending?' disabled':''))+'</div><div id="reservationBody">'+reservationBody()+'</div></section>';
+ return '<section id="reservationPanel" class="surface studio-card below reservation-panel" aria-label="节点预约"><div class="studio-heading"><div><h2>节点预约</h2><small>预约归属与近 24 小时使用趋势</small></div>'+button('reservationrefresh','1','刷新','reservation-refresh','aria-label="刷新节点预约"'+(reservationView.pending?' disabled':''))+'</div><div id="reservationBody">'+reservationBody()+'</div></section>';
 }
 function refreshReservationPanel(){
- const body=$('reservationBody'),focus=body?.contains(document.activeElement)?Array.from(body.querySelectorAll('button,[tabindex]')).indexOf(document.activeElement):-1;
- if(body){body.innerHTML=reservationBody();if(focus>=0)body.querySelectorAll('button,[tabindex]')[focus]?.focus({preventScroll:true})}
+ const body=$('reservationBody'),focused=document.activeElement,selector='button,input,[tabindex]';
+ const focus=body?.contains(focused)?Array.from(body.querySelectorAll(selector)).indexOf(focused):-1;
+ const picked=focused?.matches('.reservation-trend-scrub')?Number(focused.value):null;
+ if(body){body.innerHTML=reservationBody();if(focus>=0){const next=body.querySelectorAll(selector)[focus];next?.focus({preventScroll:true});if(picked!=null&&next?.matches('.reservation-trend-scrub'))showReservationTrend(next.closest('.reservation-plot'),picked)}}
  const refresh=document.querySelector('[data-reservationrefresh]');if(refresh)refresh.disabled=reservationView.pending;
 }
 async function loadReservations(force=false){
  if(reservationView.pending||!force&&Date.now()-reservationView.updated<30000)return;
  reservationView.pending=true;
- const results=await Promise.allSettled([api('reservations'),api('gpu-live')]);
+ const history=force||!efficiencyData||Date.now()/1000-efficiencyData.end>60?api('gpu-efficiency'):Promise.resolve(efficiencyData);
+ const results=await Promise.allSettled([api('reservations'),api('gpu-live'),history]);
  if(results[0].status==='fulfilled'&&!results[0].value.error){reservationView.data=results[0].value;reservationView.error=false}else reservationView.error=true;
  reservationView.gpuError=results[1].status!=='fulfilled';
  if(!reservationView.gpuError)reservationView.gpu=results[1].value;
+ if(results[2].status==='fulfilled'&&!results[2].value.error)efficiencyData=results[2].value;
+ else if(efficiencyData&&!efficiencyData.error)efficiencyData={...efficiencyData,stale:true};
+ else efficiencyData={error:'GPU 历史监测暂时不可用'};
  reservationView.updated=Date.now();reservationView.pending=false;refreshReservationPanel();
 }
 setInterval(()=>{if(page===0&&!document.hidden&&live){refreshReservationPanel();loadReservations()}},30000);
@@ -421,8 +466,8 @@ function dashboard(){
  studioPanel('我的作业时间线','活跃作业优先 · 历史作业按结束时间倒序',button('page','2','训练记录 →','link'),gantt(),true)+
  studioPanel('节点空闲窗口','近 12 小时 · 每小时最后一次采样','',heatmap())+
  studioPanel('我的 GPU 卡时','近 7 天 · 每日分配用量','',gpuHours())+
- reservationPanel()+
- gpuEfficiencyPanel()+'</div><section id="storageUsage" class="surface studio-card below" aria-label="存储用量排行">'+storageCard()+'</section><section id="trainingUsage" class="surface studio-card below" aria-label="GPU 用量排行">'+usageCard()+'</section>';
+ weightDistributionPanel()+
+ gpuEfficiencyPanel()+'</div>'+reservationPanel()+'<section id="storageUsage" class="surface studio-card below" aria-label="存储用量排行">'+storageCard()+'</section><section id="trainingUsage" class="surface studio-card below" aria-label="GPU 用量排行">'+usageCard()+'</section>';
 }
 async function loadStudio(){
  if(studio.ready&&Date.now()-studioUpdated<50000&&ckSources)return;

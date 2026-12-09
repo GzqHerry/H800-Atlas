@@ -1,7 +1,7 @@
 # 节点预约看板
 
-工作台原「权重占用分布」位置显示 Slurm reservations。原图表保留在
-`weightDistributionPanel()` / `storageMap()`，对应样式和事件处理未删除。
+节点预约在工作台四宫格下方独占一行。四宫格原位置显示「CKPTS 权重分布」，
+使用原 `weightDistributionPanel()` / `storageMap()`，保留 H800 / NAS 切换与详情入口。
 
 ## 数据与口径
 
@@ -33,3 +33,16 @@ Slurm 访问控制依据：[scontrol 预约参数](https://slurm.schedmd.com/sco
 增量发布只替换 charts.js / charts.css 的内联内容，在当前线上 server.py
 增加单个只读路由，并新增 reservations.py；不会回退线上其他后端改动。
 publish.sh 也已包含新模块，供后续完整发布使用。
+
+## 24 小时趋势
+
+复用 `/api/gpu-efficiency` 的 30 秒物理 GPU 去重样本，每节点返回 288 个
+5 分钟均值、覆盖率、整个 24 小时有效样本均值及低于 10% 的卡时占比。
+与实时利用率并列展示；不以当前作业或当前 GPU 分配反推历史。
+缺测处断线，覆盖不足 90% 的区间在图底标记。支持悬停、触屏点按、键盘方向键读数。
+预约开始时间由 Slurm worker 转为 Unix 时间，避免浏览器时区改变边界；窗口内
+开始点用虚线标记，之前区域灰显。24h 汇总仍对应完整窗口，不伪称为预约后的专属指标。
+历史缓存按既有 60 秒刷新，实时与预约按 30 秒刷新。
+
+`python -m unittest test_reservations test_reservation_trends` 验证采样去重、5 分钟
+分桶、无采样与真实零值、覆盖率、低利用占比，并保留原小时统计。

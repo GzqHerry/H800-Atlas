@@ -46,6 +46,8 @@ def summarize(series, inventory, end):
                 samples[key][bucket] = (stamp, value, allocated)
     cards = []
     hourly = {node: [[] for _ in range(24)] for node in inventory}
+    # Five-minute bins retain short dips that hourly averages hide.
+    trends = {node: [[] for _ in range(WINDOW // 300)] for node in inventory}
     total_value = known = low = allocated_low = 0
     for (node, index), values in sorted(samples.items()):
         run = longest = card_low = card_allocated_low = 0
@@ -56,6 +58,7 @@ def summarize(series, inventory, end):
                 continue
             _, value, allocated = sample
             hourly[node][bucket // 120].append(value)
+            trends[node][bucket // 10].append(value)
             total_value += value
             known += 1
             if value < LOW:
@@ -76,9 +79,15 @@ def summarize(series, inventory, end):
     for node, total in sorted(inventory.items()):
         hours = [dict(mean=sum(v) / len(v) if v else None,
                       coverage=len(v) / (total * 120)) for v in hourly[node]]
-        nodes.append(dict(name=node, hours=hours))
+        values = [v for interval in trends[node] for v in interval]
+        trend = [dict(mean=sum(v) / len(v) if v else None,
+                      coverage=len(v) / (total * 10)) for v in trends[node]]
+        nodes.append(dict(name=node, hours=hours, trend=trend,
+                          mean=sum(values) / len(values) if values else None,
+                          coverage=len(values) / (total * count) if total else 0,
+                          lowFraction=sum(v < LOW for v in values) / len(values) if values else None))
     expected = len(samples) * count
-    return dict(start=start, end=end, stamp=time.time(), step=STEP, threshold=LOW,
+    return dict(start=start, end=end, stamp=time.time(), step=STEP, trendStep=300, threshold=LOW,
                 sustainedSeconds=SUSTAINED, cardCount=len(samples),
                 coverage=known / expected if expected else 0,
                 mean=total_value / known if known else None,

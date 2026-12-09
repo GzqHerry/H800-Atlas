@@ -2,6 +2,7 @@
 import re
 import subprocess
 import time
+from datetime import datetime
 
 _cache = None
 _expires = 0
@@ -26,6 +27,13 @@ def gpu_count(tres):
     if 'gres/gpu' in parts:
         return int(parts['gres/gpu'])
     return sum(int(n) for n in parts.values())
+
+
+def timestamp(text):
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except (ValueError, OverflowError):
+        return None
 
 
 def assemble(reservation_text, node_text, job_text, expand, stamp):
@@ -53,6 +61,7 @@ def assemble(reservation_text, node_text, job_text, expand, stamp):
         names = list(inventory) if value(row, 'Nodes') == 'ALL' else expand(value(row, 'Nodes'))
         rows.append(dict(name=row['ReservationName'], state=row['State'],
             start=value(row, 'StartTime'), end=value(row, 'EndTime'),
+            startTs=timestamp(value(row, 'StartTime')), endTs=timestamp(value(row, 'EndTime')),
             users=value(row, 'Users').split(',') if value(row, 'Users') else [],
             accounts=value(row, 'Accounts'), groups=value(row, 'Groups'),
             partition=value(row, 'PartitionName'), flags=value(row, 'Flags'), tres=value(row, 'TRES'),
