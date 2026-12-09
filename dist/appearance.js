@@ -17,7 +17,8 @@
     ] },
     { id: 'atlasTheme', key: 'h800-atlas-theme', label: 'Atlas 场景', fallback: 'default', options: [
       ['default', '月球基地', '经典月球基地贴图', 'lunar'], ['mars', '火星雪原', '覆雪的火星探索基地', 'winter'],
-      ['interstellar', '星际穿越', '永恒号 · 三维深空航行', 'interstellar']
+      ['interstellar', '永恒号', '星际穿越 · 三维深空航行', 'interstellar'],
+      ['gargantua', '卡冈图雅', '星际穿越 · 黑洞与吸积盘', 'black-hole']
     ] },
     { id: 'weather', key: 'h800-weather', label: '天气特效', fallback: 'none', options: [
       ['none', '无', '只展示场景，不添加天气', 'weather-clear'], ['snow', '大雪', '可搭配任意基地场景', 'weather-snow']
@@ -41,6 +42,7 @@
     state.snowSettle = read('h800-snow-settle', 'true') !== 'false';
     state.glassClarity = read('h800-glass-clarity', 'clear') === 'blur' ? 'blur' : 'clear';
     state.stationSpin = read('h800-station-spin', 'true') !== 'false';
+    state.blackHoleMotion = read('h800-black-hole-motion', 'true') !== 'false';
   }
   function save(key, value) {
     try { localStorage.setItem(key, String(value)); }
@@ -51,6 +53,7 @@
   host.querySelector('input[name="components"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra" id="glassClarityRow" hidden><label for="glassClarity">背景清晰度</label><select id="glassClarity" class="theme" aria-describedby="glassClarityNote"><option value="clear">清晰</option><option value="blur">模糊</option></select><p id="glassClarityNote">清晰保留星空细节，模糊呈现磨砂玻璃效果。</p></div>');
   const glassClaritySelect = document.getElementById('glassClarity');
   host.querySelector('input[name="atlasTheme"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra snow-options" id="stationSpinRow" hidden><label><input type="checkbox" id="stationSpin">空间站旋转</label><p id="stationSpinNote"></p><p id="stationModelCredit">3D 模型：<a href="https://sketchfab.com/3d-models/interstellar-endurance-high-fidelity-e6c8117c8a994e0e9550f81b2ee8b6fc" target="_blank" rel="noopener noreferrer">devPilot</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p></div>');
+  host.querySelector('input[name="atlasTheme"]').closest('fieldset').insertAdjacentHTML('beforeend', '<div class="skin-extra snow-options" id="blackHoleMotionRow" hidden><label><input type="checkbox" id="blackHoleMotion">吸积盘流动</label><p id="blackHoleNote"></p></div>');
   const sectionLabels = ['背景与星空', '材质与清晰度', '封面场景', '天气与动效'];
   for (const [index, fieldset] of [...host.querySelectorAll('.skin-group')].entries()) {
     const details = document.createElement('details');
@@ -76,6 +79,12 @@
       : '三维永恒号绕自身轴线旋转，舱段与光影随角度自然变化。';
   }
   document.addEventListener('atlas-station-status', updateStationNote);
+  function updateBlackHoleNote() {
+    document.getElementById('blackHoleNote').textContent = root.dataset.blackHoleRenderer === 'fallback'
+      ? '当前设备使用静态黑洞场景。' : reduced.matches ? '系统已开启减少动态效果，吸积盘暂时静止。'
+      : '光线绕过黑洞，形成上下光弧；吸积盘缓慢流动。';
+  }
+  document.addEventListener('atlas-black-hole-status', updateBlackHoleNote);
   function apply() {
     root.dataset.designSystem = state.designSystem;
     for (const group of groups) {
@@ -95,6 +104,10 @@
     document.getElementById('stationSpinRow').hidden = state.atlasTheme !== 'interstellar';
     document.getElementById('stationSpin').checked = state.stationSpin;
     updateStationNote();
+    root.dataset.blackHoleMotion = String(state.blackHoleMotion);
+    document.getElementById('blackHoleMotionRow').hidden = state.atlasTheme !== 'gargantua';
+    document.getElementById('blackHoleMotion').checked = state.blackHoleMotion;
+    updateBlackHoleNote();
     glassClaritySelect.value = state.glassClarity;
     document.getElementById('glassClarityRow').hidden = state.components !== 'glass' && state.designSystem !== 'liquid';
     citySelect.value = state.skyCity;
@@ -111,6 +124,7 @@
     else if (input.name === 'designSystem') { state.designSystem = input.value; save('h800-design-system', input.value); }
     else if (input === citySelect) { state.skyCity = input.value; save('h800-sky-city', input.value); }
     else if (input === glassClaritySelect) { state.glassClarity = input.value; save('h800-glass-clarity', input.value); }
+    else if (input.id === 'blackHoleMotion') { state.blackHoleMotion = input.checked; save('h800-black-hole-motion', input.checked); }
     else if (input.id === 'stationSpin') { state.stationSpin = input.checked; save('h800-station-spin', input.checked); }
     else if (input.id === 'snowMotion' || input.id === 'snowSettle') {
       state[input.id] = input.checked;
@@ -124,7 +138,7 @@
     for (const group of groups) { state[group.id] = group.fallback; save(group.key, group.fallback); }
     apply();
   };
-  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle', 'h800-glass-clarity', 'h800-design-system', 'h800-station-spin'];
+  const keys = [...groups.map(group => group.key), 'h800-sky-city', 'h800-snow-motion', 'h800-snow-settle', 'h800-glass-clarity', 'h800-design-system', 'h800-station-spin', 'h800-black-hole-motion'];
   addEventListener('storage', event => { if (!event.key || keys.includes(event.key)) { load(); apply(); } });
   reduced.addEventListener('change', apply);
   const visibility = () => { root.dataset.appearancePaused = String(document.hidden); };

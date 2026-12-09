@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './node_modules/meshoptimizer/meshopt_decoder_reference.js';
 import modelData from './assets/endurance.glb';
 import { finishStation } from './station-materials';
+import './black-hole';
 
 // devPilot's actual volumetric Endurance model. See docs/endurance-3d.md.
 // The source ring lies in YZ. X is its axle, not the screen normal.
