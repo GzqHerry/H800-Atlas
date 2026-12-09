@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import postcss from 'postcss';
-await build({entryPoints:['station-3d.ts'],bundle:true,minify:true,format:'iife',target:'es2022',outfile:'../dist/station-3d.js',loader:{'.glb':'base64'},legalComments:'eof'});
+await build({entryPoints:['station-3d.ts'],bundle:true,minify:true,format:'iife',target:'es2022',outfile:'../dist/station-3d.js',loader:{'.glb':'base64','.webp':'dataurl'},legalComments:'eof'});
 await writeFile('../dist/vendor/three-LICENSE.txt',await readFile('node_modules/three/LICENSE','utf8'));
 await writeFile('../dist/vendor/meshoptimizer-LICENSE.txt',await readFile('node_modules/meshoptimizer/LICENSE.md','utf8'));
 await build({entryPoints:['atlas-liquid.tsx'],bundle:true,minify:true,format:'iife',target:'es2022',jsx:'automatic',outfile:'../dist/liquid.js',define:{'process.env.NODE_ENV':'"production"'},legalComments:'eof'});

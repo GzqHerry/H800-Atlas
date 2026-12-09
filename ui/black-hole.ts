@@ -1,5 +1,6 @@
 import { WebGLRenderer, Scene, OrthographicCamera, Mesh, PlaneGeometry, ShaderMaterial,
   Vector2, WebGLRenderTarget, HalfFloatType, LinearFilter, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
+import blackHoleStill from './assets/gargantua-preview.webp';
 
 const vertex = `varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
 // A bounded Schwarzschild ray integration, with an art-directed thin disk.
@@ -15,20 +16,27 @@ float noise(vec3 p){
     mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
 vec3 disk(vec3 p){
-  float r=length(p.xz), a=atan(p.z,p.x)-uTime*.22*pow(3.1/r,1.5);
-  vec3 q=vec3(cos(a),sin(a),r*.7);
-  float turbulence=noise(q*4.)*.6+noise(q*11.)*.28+noise(q*27.)*.12;
-  float bands=.5+.5*sin(r*34.+turbulence*7.)*(1.-smoothstep(.5,2.,fwidth(r)*34.));
-  float fine=.5+.5*sin(r*83.+a*3.+turbulence*3.)*(1.-smoothstep(.5,2.,fwidth(r)*83.));
+  float r=length(p.xz), a=atan(p.z,p.x)-uTime*.36*pow(3.1/r,1.5);
+  vec3 q=vec3(cos(a),sin(a),r*.52);
+  float cloud=noise(q*3.2)*.66+noise(q*7.4)*.34;
+  float stream=noise(vec3(cos(a)*12.,sin(a)*12.,r*5.+cloud*2.));
+  float grain=noise(q*29.);
+  float bands=.5+.5*sin(r*36.+cloud*9.+stream*3.)*(1.-smoothstep(.5,2.,fwidth(r)*36.));
+  float fine=.5+.5*sin(r*92.+cloud*13.)*(1.-smoothstep(.5,2.,fwidth(r)*92.));
   float edge=smoothstep(3.05,3.35,r)*(1.-smoothstep(7.5,10.,r));
-  float energy=pow(3.3/r,1.9)*edge*(.65+1.0*turbulence+.24*bands+.12*fine);
-  vec3 color=mix(vec3(1.5,.39,.085),vec3(3.2,2.6,1.9),pow(3.05/r,.8));
-  return color*energy*.62;
+  float density=.12+1.8*pow(cloud,2.)+.7*pow(stream,3.)+.28*bands+.12*fine+.08*grain;
+  float energy=pow(3.3/r,1.6)*edge*density;
+  vec3 color=mix(vec3(1.2,.39,.12),vec3(2.5,2.05,1.52),pow(3.05/r,.9));
+  return color*energy*.86;
 }
 vec3 acceleration(vec3 p,float h2){float r2=dot(p,p);return -1.5*h2*p/(r2*r2*sqrt(r2));}
 void main(){
-  vec2 uv=(vUv-.5)*vec2(uAspect,1.)*10.6;
-  vec3 origin=vec3(0.,1.7,20.);
+  // A fixed rolled camera, close enough for the upper/lower disk to leave the
+  // frame. The matter rotates in 3D; the silhouette is never spun as a picture.
+  vec2 uv=(vUv-vec2(.62,.46))*vec2(uAspect,1.)*6.5;
+  float roll=.40;
+  uv=mat2(cos(roll),-sin(roll),sin(roll),cos(roll))*uv;
+  vec3 origin=vec3(0.,2.4,20.);
   vec3 forward=normalize(-origin),right=vec3(1,0,0),up=normalize(cross(right,forward));
   vec3 velocity=normalize(forward*20.+right*uv.x+up*uv.y),p=origin;
   vec3 angular=cross(p,velocity);float h2=dot(angular,angular);
@@ -75,14 +83,8 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-const fallbackArt = `<svg viewBox="-11 -5.5 22 11" aria-hidden="true"><defs>
-<radialGradient id="bh-fallback-disk"><stop stop-color="#fff7dd"/><stop offset=".55" stop-color="#ebbf7e"/><stop offset="1" stop-color="#9b522a" stop-opacity="0"/></radialGradient>
-<linearGradient id="bh-fallback-ring" x2="0" y2="1"><stop stop-color="#fff0ce"/><stop offset="1" stop-color="#a87037"/></linearGradient>
-</defs><ellipse rx="3" ry="3.2" fill="none" stroke="url(#bh-fallback-ring)" stroke-width=".52"/>
-<circle r="2.65" fill="#020203"/><ellipse cy=".15" rx="10.5" ry=".7" fill="url(#bh-fallback-disk)"/>
-<ellipse cy=".15" rx="8" ry=".09" fill="#fff4d3" opacity=".8"/></svg>`;
-
 const root=document.documentElement, reduced=matchMedia('(prefers-reduced-motion: reduce)');
+root.style.setProperty('--atlas-black-hole-preview', `url("${blackHoleStill}")`);
 let mount:HTMLDivElement, renderer:WebGLRenderer, target:WebGLRenderTarget;
 let scene:Scene, output:Scene, camera:OrthographicCamera, material:ShaderMaterial, finish:ShaderMaterial;
 let initialized=false, failed=false, visible=true, frame=0, last=0, elapsed=0;
@@ -107,14 +109,14 @@ function fit(){
   if(!renderer || failed)return;
   const {width,height}=mount.getBoundingClientRect();if(!width || !height)return;
   // Bound the expensive lens integration independently of high-DPI displays.
-  const scale=Math.min(1.5,devicePixelRatio||1,720/width,360/height);
+  const scale=Math.min(1.5,Math.max(devicePixelRatio||1,1.25),1152/width,480/height);
   const w=Math.round(width*scale),h=Math.round(height*scale);
   renderer.setSize(w,h,false);target.setSize(w,h);
   material.uniforms.uAspect.value=width/height;finish.uniforms.uPixel.value.set(1/w,1/h);draw();
 }
 function create(){
   initialized=true;mount=document.createElement('div');mount.className='atlas-black-hole';
-  mount.setAttribute('aria-hidden','true');mount.innerHTML=fallbackArt;
+  mount.setAttribute('aria-hidden','true');mount.innerHTML=`<img src="${blackHoleStill}" alt="">`;
   document.querySelector('main .head')!.append(mount);
   try{
     renderer=new WebGLRenderer({antialias:false,alpha:false,powerPreference:'low-power'});

@@ -1,5 +1,5 @@
 """Exercise the black-hole lensing shader in Chrome, including actual GPU submissions."""
-import base64, functools, http.server, io, json, re, tempfile, threading
+import base64, functools, http.server, io, json, re, sys, tempfile, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from PIL import Image
@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory(prefix='atlas-black-hole-') as directory, sync_
             if fallback:
                 assert '静态' in page.locator('#blackHoleNote').inner_text()
                 page.locator('#settingsClose').click()
-                assert page.locator('.atlas-black-hole svg').is_visible()
+                assert page.locator('.atlas-black-hole img').is_visible()
                 assert page.locator('.atlas-black-hole canvas').count()==0
                 assert page.locator('.head').evaluate("e=>getComputedStyle(e,'::before').animationName")=='none'
             else:
@@ -82,11 +82,23 @@ with tempfile.TemporaryDirectory(prefix='atlas-black-hole-') as directory, sync_
                 before=page.locator('.atlas-black-hole').screenshot();page.wait_for_timeout(1200)
                 assert before!=page.locator('.atlas-black-hole').screenshot(), 'Disk does not flow'
                 picture=Image.open(io.BytesIO(before)).convert('RGB');w,h=picture.size
-                center=lambda y:max(picture.getpixel((w//2,int(h*y))))
-                assert max(center(y/100) for y in range(45,65))>150, 'Foreground disk must cross the shadow'
-                assert center(.38)<35, 'The upper central shadow must stay dark'
-                assert max(center(y/100) for y in range(5,25))>150, 'Missing upper lensed arc'
-                assert max(center(y/100) for y in range(70,95))>150, 'Missing lower lensed arc'
+                # Cropped close shot: the foreground disk rises toward the right.
+                def bright_center(x0,x1):
+                    points=[y for x in range(int(w*x0),int(w*x1)) for y in range(h)
+                            if min(picture.getpixel((x,y)))>110]
+                    assert points, 'Missing accretion disk'
+                    return sum(points)/len(points)/h
+                assert bright_center(.40,.46)>bright_center(.82,.88)+.25, 'Camera should show a diagonal disk'
+                assert max(max(picture.getpixel((x,0))) for x in range(w))>150, 'Upper arc should leave the close-up frame'
+                assert max(max(picture.getpixel((x,h-1))) for x in range(w))>150, 'Lower disk should leave the close-up frame'
+                assert max(picture.getpixel((int(w*.62),int(h*.22))))<45, 'Central shadow must stay dark'
+                if '--capture-preview' in sys.argv:
+                    data=page.evaluate("""()=>{document.documentElement.dataset.blackHoleMotion='false';
+                      window.dispatchEvent(new Event('atlas-appearance-change'));
+                      const image=document.querySelector('.atlas-black-hole canvas').toDataURL('image/webp',.96);
+                      document.documentElement.dataset.blackHoleMotion='true';window.dispatchEvent(new Event('atlas-appearance-change'));return image;}""")
+                    (repo/'ui/assets/gargantua-preview.webp').write_bytes(base64.b64decode(data.split(',')[1]))
+                assert page.locator('.preview-black-hole').evaluate("e=>getComputedStyle(e).backgroundImage.startsWith('url(')")
                 assert page.locator('.head').evaluate("e=>getComputedStyle(e,'::before').display")=='none'
                 for theme in ['atlas','liquid']:
                     settings()
@@ -124,13 +136,13 @@ with tempfile.TemporaryDirectory(prefix='atlas-black-hole-') as directory, sync_
                 page.locator('label:has(input[name="atlasTheme"][value="default"])').click()
                 page.locator('#settingsClose').click(); still()
                 assert page.locator('.atlas-black-hole').is_hidden()
-                # A lost graphics context should expose the original photo, not a blank cover.
+                # A lost graphics context should expose the matching captured scene.
                 settings(); scene_options()
                 page.locator('label:has(input[name="atlasTheme"][value="gargantua"])').click()
                 page.locator('#settingsClose').click(); moves()
                 page.locator('.atlas-black-hole canvas').evaluate("c=>c.dispatchEvent(new Event('webglcontextlost',{cancelable:true}))")
                 page.wait_for_function("()=>document.documentElement.dataset.blackHoleRenderer==='fallback'")
-                assert page.locator('.atlas-black-hole svg').is_visible()
+                assert page.locator('.atlas-black-hole img').is_visible()
             assert not errors, errors
             assert not page.evaluate('window.blackHoleCspViolations'), 'Production CSP violation'
             ctx.close()

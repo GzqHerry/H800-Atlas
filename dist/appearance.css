@@ -108,13 +108,12 @@ html[data-atlas-theme=mars] .atlas-home .head .page-name{text-shadow:0 2px 16px 
 /* Gargantua is a separate cover; its canvas never overlays text or controls. */
 html[data-atlas-theme=gargantua] .atlas-home .head{background:#020203}
 html[data-atlas-theme=gargantua] .atlas-home .head::before{display:none}
-.atlas-black-hole{display:none;position:absolute!important;inset:0 4px 0 auto;width:min(62%,680px);height:100%;z-index:0!important;pointer-events:none;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 90%,transparent)}
+.atlas-black-hole{display:none;position:absolute!important;inset:0 4px 0 auto;width:min(78%,1040px);height:100%;z-index:0!important;pointer-events:none;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 20%,#000 100%)}
 html[data-atlas-theme=gargantua] .atlas-home .atlas-black-hole{display:block}
-.atlas-black-hole :is(canvas,svg){display:block;width:100%;height:100%;position:absolute;inset:0}
-.atlas-black-hole.is-ready svg{display:none}
+.atlas-black-hole :is(canvas,img){display:block;width:100%;height:100%;position:absolute;inset:0}
+.atlas-black-hole.is-ready img{display:none}
+.atlas-black-hole img{object-fit:cover;object-position:62% center}
 html[data-atlas-theme=gargantua] .atlas-home .head .page-name{text-shadow:0 2px 16px #000}
-.preview-black-hole{background:#020203}
-.preview-black-hole::before{content:'';position:absolute;left:35%;top:8%;width:30%;height:84%;border:2px solid #edce96;border-radius:50%;box-shadow:0 0 7px #b07533,inset 0 0 5px #d49c5c}
-.preview-black-hole::after{content:'';position:absolute;inset:48% 10% 42%;border-radius:50%;background:#ffe6ba;box-shadow:0 0 5px #e8af65}
+.preview-black-hole{background:#020203 var(--atlas-black-hole-preview) no-repeat 62% center/cover}
 @media(min-width:701px){html[data-atlas-theme=gargantua] .atlas-home .head .right{position:absolute;right:24px;top:14px}}
-@media(max-width:700px){html[data-atlas-theme=gargantua] .atlas-home .head,html[data-design-system=liquid][data-atlas-theme=gargantua] .atlas-home .head{min-height:320px}.atlas-black-hole{inset:auto 0 0;width:100%;height:58%;mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}}
+@media(max-width:700px){html[data-atlas-theme=gargantua] .atlas-home .head,html[data-design-system=liquid][data-atlas-theme=gargantua] .atlas-home .head{min-height:320px}.atlas-black-hole{inset:auto 0 0;width:100%;height:58%;mask-image:linear-gradient(180deg,transparent,#000 12%),linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-composite:intersect}}
