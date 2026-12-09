@@ -804,6 +804,8 @@ def route(method, target, body):
     from gpu_efficiency import snapshot as gpu_efficiency
     routes['/api/gpu-efficiency']=gpu_efficiency
     routes['/api/node-history']=charts.read_history
+    from reservations import snapshot as reservation_snapshot
+    routes['/api/reservations']=reservation_snapshot
     routes['/api/assets']=assets
     if method!='GET' or u.path not in routes:return 404,{'error':'接口不存在'}
     return 200,routes[u.path]()

@@ -19,7 +19,7 @@ if ! "$tb_reader/bin/python" -I -c 'from tensorboard.compat.proto import event_p
 fi
 files="storage_usage.py dist/storage.js dist/storage.css job_artifacts.py training_eta.py swan_history.py wandb_history.py wandb_runs.py charts.py gateway.py server.py monitor.py insights.py cpu_usage.py gpu_usage.py nas.py grus.py scheduler.py dist/index.html dist/login.html dist/charts.js dist/charts.css dist/avatars.js dist/crew.webp dist/lunar-cover.webp dist/login-landscape.webp dist/guide.js dist/guide.css dist/guide.html dist/guide-images/*.webp"
 files="$files dist/sky.js dist/sky.css dist/appearance.js dist/appearance.css dist/snow.js dist/mars-snow-cover.webp dist/interstellar-cover.webp dist/vendor/suncalc.js dist/vendor/north-stars.json dist/vendor/north-stars-LICENSE.txt dist/vendor/north-stars-SOURCE.txt dist/vendor/suncalc-LICENSE.txt"
-files="$files gpu_efficiency.py checkpoint_state.py task_metadata.py tianji.py grus_catalog.py login_nodes.known_hosts"
+files="$files reservations.py gpu_efficiency.py checkpoint_state.py task_metadata.py tianji.py grus_catalog.py login_nodes.known_hosts"
 files="$files dist/station-3d.js dist/vendor/endurance-SOURCE.txt dist/vendor/three-LICENSE.txt dist/vendor/meshoptimizer-LICENSE.txt dist/liquid.js dist/liquid.css dist/vendor/liquid-glass-LICENSE.txt dist/vendor/liquid-glass-NOTICES.txt"
 version=$(sha256sum $files | sha256sum | cut -c1-16)
 release="$root/releases/$version"

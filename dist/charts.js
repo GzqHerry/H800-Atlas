@@ -349,14 +349,79 @@ async function loadUsage(){
  catch{errors.add(days)}
  finally{pending.delete(days);if(days===usageView.days)refreshUsageCard()}
 }
+// Retained for a future storage view; the overview slot now hosts reservations.
+function weightDistributionPanel(){
+ return studioPanel('权重占用分布','各训练任务的存储占比','<div class="studio-switch">'+['H800','NAS'].map(s=>control('treestore',s,s,studio.store===s)).join('')+'</div>',storageMap());
+}
+const reservationView={data:null,gpu:null,pending:false,updated:0,error:false,gpuError:false};
+function reservationCards(node){
+ const now=Date.now()/1000;
+ return (reservationView.gpu?.nodes?.[node.name]||[]).filter(c=>now-c.sampled>=-5&&now-c.sampled<75&&Number.isFinite(c.utilization));
+}
+function reservationMean(nodes){
+ const cards=nodes.flatMap(reservationCards),total=nodes.reduce((sum,n)=>sum+(n.total||0),0);
+ return {value:cards.length?cards.reduce((s,c)=>s+c.utilization,0)/cards.length:null,known:cards.length,total};
+}
+function reservationPercent(value){return value==null?'—':Math.round(value)+'<small>%</small>'}
+function reservationNode(node,reservation){
+ const cards=reservationCards(node),avg=reservationMean([node]),jobs=node.jobs;
+ const users=jobs?[...new Set(jobs.map(j=>j.user))]:[];
+ const status=node.state==='UNKNOWN'?'状态未知':/DOWN|DRAIN|FAIL|NOT_RESPONDING/.test(node.state)?'不可调度':node.allocated>0?'已分配':jobs?.length?'有作业':'空闲';
+ const tone=status==='不可调度'?'warning':node.allocated>0?'busy':'idle';
+ const slots=Array.from({length:Math.min(node.total||0,64)},(_,i)=>{
+  const c=cards.find(c=>c.index===i),u=c?.utilization;
+  const tip='GPU '+i+' · '+(u==null?'无新鲜采样':u.toFixed(1)+'% 利用率');
+  return '<span tabindex="0" class="reservation-gpu '+(u==null?'missing':'')+'" style="--gpu-fill:'+(u??0)+'%" title="'+attr(tip)+'" aria-label="'+attr(tip)+'"><i></i></span>';
+ }).join('');
+ const owner=users.length?users.map(u=>personLabel(u,false)).join(''):jobs===null?'作业信息不可用':'暂无运行作业';
+ const outside=jobs?.some(j=>j.reservation!==reservation.name);
+ return '<div class="reservation-node"><div class="reservation-node-title"><b>'+esc(node.name)+'</b><span class="reservation-state '+tone+'">'+status+'</span></div><div class="reservation-node-data"><div><div class="reservation-gpus" role="group" aria-label="逐卡 GPU 实时利用率">'+slots+'</div><div class="reservation-allocation">GPU 已分配 <b>'+(node.allocated??'—')+' / '+(node.total??'—')+'</b></div></div><div class="reservation-util"><strong>'+reservationPercent(avg.value)+'</strong><small>实时 GPU'+(avg.known!==avg.total?' · '+avg.known+'/'+avg.total+' 张采样':'')+'</small></div></div><div class="reservation-occupants"><span>当前使用</span><div>'+owner+'</div></div>'+(outside?'<small class="reservation-caveat">含未关联此预约的作业</small>':'')+'</div>';
+}
+function reservationBody(){
+ const data=reservationView.data;
+ if(!data)return chartEmpty(reservationView.error?'预约信息暂时无法读取':'正在读取 Slurm 预约…');
+ const rows=data.reservations||[],active=rows.filter(r=>r.state==='ACTIVE');
+ const nodes=[...new Map(active.flatMap(r=>r.nodes).map(n=>[n.name,n])).values()],avg=reservationMean(nodes);
+ let html='<div class="reservation-summary"><div><strong>'+nodes.length+'</strong><span>预约中节点</span></div><div><strong>'+avg.total+'</strong><span>覆盖 GPU</span></div><div><strong>'+reservationPercent(avg.value)+'</strong><span>实时 GPU 均值'+(avg.known!==avg.total?' · '+avg.known+'/'+avg.total+' 卡':'')+'</span></div></div>';
+ if(data.stale||reservationView.error)html+='<p class="feedback">预约更新失败，保留上次数据（'+chartTime(data.stamp)+'）。</p>';
+ if(!rows.length)return html+chartEmpty('当前没有可见的节点预约');
+ html+='<div class="reservation-groups">'+rows.map(r=>{
+  const denied=r.users.length&&r.users.every(u=>u.startsWith('-'));
+  const people=r.users.length?r.users.map(u=>personLabel(u.replace(/^[-+]/,''),false)).join(''):'未指定用户';
+  const date=s=>s?s.replace('T',' ').slice(5,16):'未指定';
+  return '<article class="reservation-group"><div class="reservation-group-heading"><div><span class="reservation-eyebrow">'+(r.state==='ACTIVE'?'ACTIVE RESERVATION':'UPCOMING RESERVATION')+'</span><h3>'+esc(r.name)+'</h3></div><span class="reservation-count">'+r.nodes.length+' 节点</span></div><div class="reservation-access"><span>'+(denied?'除以下用户':'预约给')+'</span><div>'+people+'</div></div>'+(r.accounts||r.groups?'<p class="reservation-policy">'+esc([r.accounts?'账户：'+r.accounts:'',r.groups?'组：'+r.groups:''].filter(Boolean).join(' · '))+'</p>':'')+'<div class="reservation-node-list">'+r.nodes.map(n=>reservationNode(n,r)).join('')+'</div><footer><span>'+esc(date(r.start))+' — '+esc(date(r.end))+'</span><span>'+esc(r.partition||'不限分区')+'</span></footer></article>';
+ }).join('')+'</div>';
+ const gpuStamp=reservationView.gpu?.stamp;
+ return html+'<div class="reservation-footnote"><span class="reservation-live-dot"></span><span>'+new Date(data.stamp*1000).toLocaleTimeString('zh-CN',{hour12:false})+' 预约更新 · '+(reservationView.gpuError?'GPU 更新失败':gpuStamp?'GPU '+new Date(gpuStamp*1000).toLocaleTimeString('zh-CN',{hour12:false}):'GPU 无采样')+' · 每 30 秒刷新</span></div><p class="reservation-method">利用率为节点物理 GPU 的实时计算忙碌度，包含空闲卡；已分配数量来自 Slurm。缺失采样不计为 0，部分资源预约仍展示整节点用量。</p>';
+}
+function reservationPanel(){
+ return '<section id="reservationPanel" class="surface studio-card reservation-panel" aria-label="节点预约"><div class="studio-heading"><div><h2>节点预约</h2><small>预留给谁，正在如何使用</small></div>'+button('reservationrefresh','1','刷新','reservation-refresh','aria-label="刷新节点预约"'+(reservationView.pending?' disabled':''))+'</div><div id="reservationBody">'+reservationBody()+'</div></section>';
+}
+function refreshReservationPanel(){
+ const body=$('reservationBody'),focus=body?.contains(document.activeElement)?Array.from(body.querySelectorAll('button,[tabindex]')).indexOf(document.activeElement):-1;
+ if(body){body.innerHTML=reservationBody();if(focus>=0)body.querySelectorAll('button,[tabindex]')[focus]?.focus({preventScroll:true})}
+ const refresh=document.querySelector('[data-reservationrefresh]');if(refresh)refresh.disabled=reservationView.pending;
+}
+async function loadReservations(force=false){
+ if(reservationView.pending||!force&&Date.now()-reservationView.updated<30000)return;
+ reservationView.pending=true;
+ const results=await Promise.allSettled([api('reservations'),api('gpu-live')]);
+ if(results[0].status==='fulfilled'&&!results[0].value.error){reservationView.data=results[0].value;reservationView.error=false}else reservationView.error=true;
+ reservationView.gpuError=results[1].status!=='fulfilled';
+ if(!reservationView.gpuError)reservationView.gpu=results[1].value;
+ reservationView.updated=Date.now();reservationView.pending=false;refreshReservationPanel();
+}
+setInterval(()=>{if(page===0&&!document.hidden&&live){refreshReservationPanel();loadReservations()}},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page===0){refreshReservationPanel();loadReservations()}});
 function dashboard(){
+ loadReservations();
  loadStorageUsage();
  loadUsage();
  return dashboardOverview()+(studio.issues.length?'<p class="feedback">'+esc(studio.issues.join(' · '))+'</p>':'')+'<div class="studio-board">'+
  studioPanel('我的作业时间线','活跃作业优先 · 历史作业按结束时间倒序',button('page','2','训练记录 →','link'),gantt(),true)+
  studioPanel('节点空闲窗口','近 12 小时 · 每小时最后一次采样','',heatmap())+
  studioPanel('我的 GPU 卡时','近 7 天 · 每日分配用量','',gpuHours())+
- studioPanel('权重占用分布','各训练任务的存储占比','<div class="studio-switch">'+['H800','NAS'].map(s=>control('treestore',s,s,studio.store===s)).join('')+'</div>',storageMap())+
+ reservationPanel()+
  gpuEfficiencyPanel()+'</div><section id="storageUsage" class="surface studio-card below" aria-label="存储用量排行">'+storageCard()+'</section><section id="trainingUsage" class="surface studio-card below" aria-label="GPU 用量排行">'+usageCard()+'</section>';
 }
 async function loadStudio(){
@@ -375,6 +440,7 @@ async function loadStudio(){
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||page!==0)return;const d=b.dataset;
+ if(d.reservationrefresh){loadReservations(true);b.disabled=true;return}
  if(d.usagedays||d.usagemetric||d.usageall||d.usageretry){
   if(d.usagedays){if(usageView.days===Number(d.usagedays))return;usageView.days=Number(d.usagedays);usageView.all=false;usageView.motion='reorder'}
   if(d.usagemetric){if(usageView.metric===d.usagemetric)return;usageView.metric=d.usagemetric}
