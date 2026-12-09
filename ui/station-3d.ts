@@ -1,10 +1,11 @@
-import { AmbientLight, Box3, DirectionalLight, Group, Mesh, PCFSoftShadowMap,
+import { AmbientLight, Box3, DirectionalLight, Group, PCFShadowMap,
   PerspectiveCamera, Scene, SRGBColorSpace, ACESFilmicToneMapping, TextureLoader, Vector3, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // Atlas disallows WASM compilation. This small model is decoded once with the
 // upstream pure-JS decoder; do not relax the gateway CSP to load a decorative scene.
 import { MeshoptDecoder } from './node_modules/meshoptimizer/meshopt_decoder_reference.js';
 import modelData from './assets/endurance.glb';
+import { finishStation } from './station-materials';
 
 // devPilot's actual volumetric Endurance model. See docs/endurance-3d.md.
 // The source ring lies in YZ. X is its axle, not the screen normal.
@@ -52,7 +53,7 @@ function fit() {
   if (!renderer || !mount) return;
   const { width, height } = mount.getBoundingClientRect();
   if (!width || !height) return;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio || 1, 1.5), 2));
   renderer.setSize(width, height, false);
   camera.aspect = width / height; camera.updateProjectionMatrix();
   draw();
@@ -73,21 +74,21 @@ async function create() {
     renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = SRGBColorSpace;
-    renderer.toneMapping = ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFSoftShadowMap;
+    renderer.toneMapping = ACESFilmicToneMapping; renderer.toneMappingExposure = .95;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap;
     mount.append(renderer.domElement); head!.append(mount);
     renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); fallback(); });
     scene = new Scene(); camera = new PerspectiveCamera(32, 4 / 3, .1, 30);
     camera.position.set(0, 0, 8.6); camera.lookAt(0, 0, 0);
-    scene.add(new AmbientLight(0xc8d4e5, .42));
-    const sun = new DirectionalLight(0xfff4e4, 3.4);
-    sun.position.set(-3, 5, 7); sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    scene.add(new AmbientLight(0xbec8d8, .14));
+    const sun = new DirectionalLight(0xfff8ef, 4.2);
+    sun.position.set(-6, 4, 8); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -2.7, right: 2.7, top: 2.7, bottom: -2.7, near: .5, far: 18 });
-    sun.shadow.bias = -.00015; sun.shadow.normalBias = .012;
+    sun.shadow.bias = -.00004; sun.shadow.normalBias = .003;
     scene.add(sun);
-    const rim = new DirectionalLight(0x8ca9d7, 1.2); rim.position.set(3, -1, -4); scene.add(rim);
-    const fill = new DirectionalLight(0xe1eaff, .4); fill.position.set(2, 0, 5); scene.add(fill);
+    // A distant key with a trace of reflected light, not a three-point studio rig.
+    const fill = new DirectionalLight(0xb6c5db, .16); fill.position.set(2, -1, 4); scene.add(fill);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     loader.register(parser => ({
       name: 'ATLAS_ImageTextures',
@@ -104,9 +105,7 @@ async function create() {
     const model = gltf.scene;
     const size = new Box3().setFromObject(model, true).getSize(new Vector3());
     model.scale.setScalar(4 / Math.max(size.y, size.z));
-    model.traverse(object => {
-      if ((object as Mesh).isMesh) { object.castShadow = true; object.receiveShadow = true; }
-    });
+    finishStation(model, renderer);
     const attitude = new Group();
     // View the docking/engine side (-X), at a fixed oblique angle.
     attitude.quaternion.setFromUnitVectors(new Vector3(-1, 0, 0), new Vector3(.52, -.22, .82).normalize());

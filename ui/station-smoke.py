@@ -50,6 +50,8 @@ with tempfile.TemporaryDirectory(prefix='atlas-station-') as directory, sync_pla
             ctx.route('**/api/**', api)
             page=ctx.new_page(); errors=[]
             page.on('pageerror', lambda error:errors.append(str(error)))
+            page.on('console', lambda message: errors.append(message.text)
+                    if message.type=='error' and 'THREE.WebGLProgram' in message.text else None)
             page.goto(f'http://127.0.0.1:{server.server_port}/')
             page.wait_for_selector('#account:text("demo")')
             assert page.locator('.atlas-station-3d').count()==0, 'Lunar scene must not create a 3D renderer'
