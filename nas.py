@@ -56,10 +56,10 @@ if q['action'] in ('checkpoints','checkpoint-metrics'):
         except (OSError,ValueError):return {}
     def add(src,p,size,verified):
         if metrics and (not verified or src.parent!=group or src.name in exclude):return
-        if not re.fullmatch(r'(?:checkpoint-|global_step_)?[0-9]+',p.name) or p.name!=src.name:return
-        if not src.is_absolute() or '..' in src.parts or not p.is_dir() or p.resolve()!=p:return
+        if p.name!=src.name or p.name.startswith('.'):return
+        if not src.is_absolute() or '..' in src.parts or not (p.is_dir() or p.is_file()) or p.resolve()!=p:return
         # An in-progress archive can create the full directory tree before copying files.
-        if not metrics and not any(files for _,_,files in os.walk(p,followlinks=False)):return
+        if not metrics and p.is_dir() and not any(files for _,_,files in os.walk(p,followlinks=False)):return
         rows.append(dict(source=str(src),destination=str(p),bytes=size,verified=bool(verified),updated=int(p.stat().st_mtime)))
     # Per-user archive directories prevent collisions without binding the shared root to one user.
     archives=[root/'checkpoints', *root.glob('atlas-checkpoints-*')]
@@ -96,7 +96,9 @@ if q['action'] in ('checkpoints','checkpoint-metrics'):
             source=row['source']
             if source in result:continue
             dest=Path(row['destination'])
-            step=int(re.search(r'[0-9]+$',dest.name)[0])
+            match=re.search(r'[0-9]+$',dest.name)
+            if not dest.is_dir() or not match:continue
+            step=int(match[0])
             state=read_state(dest/'trainer_state.json',archive_file)
             if state.get('global_step') not in (None,step):continue
             values=checkpoint_metrics(state,step,True)
@@ -149,7 +151,7 @@ else:
     key=q['key']; version=q['version']
     assert re.fullmatch(r'[A-Za-z0-9_.-]+-[a-f0-9]{12}',key) and re.fullmatch(r'[a-f0-9]{24}',version)
     checkpoint=q['checkpoint']
-    if not re.fullmatch(r'(?:checkpoint-|global_step_)?[0-9]+',checkpoint):raise ValueError('Invalid checkpoint')
+    if not checkpoint or checkpoint.startswith('.') or '/' in checkpoint or chr(92) in checkpoint or not checkpoint.isprintable():raise ValueError('Invalid checkpoint')
     owner=q['user']
     assert re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}',owner)
     parent=root/('atlas-checkpoints-'+owner)/key/checkpoint
@@ -158,7 +160,9 @@ else:
     assert root.resolve()==root and parent.resolve()==parent and stage.resolve()==stage and final.resolve()==final
     parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     if q['action']=='prepare':
-        if not final.exists(): (stage/checkpoint).mkdir(mode=0o700,parents=True,exist_ok=True)
+        if not final.exists():
+            stage.mkdir(mode=0o700,parents=True,exist_ok=True)
+            if q.get('artifactKind','directory')!='file':(stage/checkpoint).mkdir(mode=0o700,exist_ok=True)
     elif q['action']=='publish':
         if not final.exists():
             (stage/'.atlas-checkpoint.json').write_text(json.dumps(q['meta'],ensure_ascii=False))
@@ -233,6 +237,11 @@ def enqueue(checkpoint, action='upload', job_id=None):
 def source_signature(root,cleanup=False):
     digest=hashlib.sha256()
     size=0
+    if root.is_symlink():raise ValueError('不能备份链接本身，请选择实际 checkpoint')
+    if root.is_file():
+        st=root.stat()
+        return hashlib.sha256(str((st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)).encode()).hexdigest()[:24],st.st_size
+    if not root.is_dir():raise ValueError('Checkpoint 不是普通文件或目录')
     def fail(e):raise e
     for directory,dirs,files in os.walk(root,followlinks=False,onerror=fail):
         dirs.sort();files.sort()
@@ -248,7 +257,7 @@ def source_signature(root,cleanup=False):
                     raise ValueError('Checkpoint 含指向目录外或绝对路径的链接：'+rel)
             elif p.is_file():size+=st.st_size
             elif not p.is_dir():raise ValueError('不支持特殊文件：'+rel)
-            digest.update(os.fsencode(rel)+b'\0'+str((st.st_mode,st.st_mtime_ns,st.st_size)).encode()+b'\0')
+            digest.update(os.fsencode(rel)+b'\0'+str((st.st_mode,st.st_mtime_ns,st.st_size,st.st_ctime_ns,st.st_ino,st.st_dev)).encode()+b'\0')
     return digest.hexdigest()[:24],size
 
 def compare_cleanup_copy(cmd, size, update):
@@ -336,7 +345,7 @@ def worker(jid):
         job.update(state=state,**extra);write_job(job)
     try:
         # Keep the NAS lock name compatible with already running workers.
-        target={'upload-grus':'grus','upload-tianji':'tianji'}.get(job.get('action'),'nas')
+        target={'upload-grus':'grus','upload-tianji':'tianji','upload-agx':'agx'}.get(job.get('action'),'nas')
         lock_name='transfer.lock' if target=='nas' else 'transfer-'+target+'.lock'
         source_key=hashlib.sha256(os.fsencode(job['meta']['resolved'])).hexdigest()
         with (JOBS/lock_name).open('a+') as lock, (JOBS/('source-'+source_key+'.lock')).open('a+') as source_lock:
@@ -346,12 +355,9 @@ def worker(jid):
             original=Path(job['source'])
             if original.is_symlink():raise ValueError('不能操作链接目录')
             path=original.resolve(strict=True)
-            if str(path)!=job['meta']['resolved'] or not path.is_dir():raise ValueError('Checkpoint 源目录已更改')
-            if job['action']=='upload-tianji':
+            if str(path)!=job['meta']['resolved'] or not (path.is_dir() or path.is_file()):raise ValueError('Checkpoint 源路径已更改')
+            if job['action'] in ('upload-tianji','upload-grus','upload-agx'):
                 tianji.upload(path,job,update)
-                return
-            if job.get('action')=='upload-grus':
-                grus.upload(path,job,update,transfer_files)
                 return
             if job.get('action')=='remove':
                 update('重新校验')
@@ -361,11 +367,13 @@ def worker(jid):
             group=Path(job['meta']['group'])
             title=re.sub(r'[^A-Za-z0-9_.-]+','-',group.name).strip('-.')[:72] or 'training'
             key=title+'-'+hashlib.sha256(os.fsencode(group)).hexdigest()[:12]
-            args=dict(key=key,version=version,checkpoint=job['meta']['name'])
+            args=dict(key=key,version=version,checkpoint=job['meta']['name'],artifactKind='file' if path.is_file() else 'directory')
             target=remote('prepare',**args)
             job['destination']=target['final']
             base=['rsync','-rlt','--links','--protect-args']
-            def endpoints(where):return [str(path)+'/',destination_path(where)+'/']
+            def endpoints(where):
+                suffix='/' if path.is_dir() else ''
+                return [str(path)+suffix,destination_path(where)+suffix]
             if not target['done']:
                 update('传输中',bytes=size)
                 cmd=base+['--partial','--info=progress2','--outbuf=L']+endpoints(target['stage'])

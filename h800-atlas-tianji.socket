@@ -1,5 +1,5 @@
 [Unit]
-Description=H800 Atlas shared Tianji upload endpoint
+Description=H800 Atlas shared inference upload endpoint
 
 [Socket]
 ListenSequentialPacket=@h800-atlas.tianji

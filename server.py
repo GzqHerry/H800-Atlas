@@ -591,7 +591,7 @@ def checkpoint_read_safe(value):
         raise PermissionError('未登记的训练元数据路径')
 
 
-def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs):
+def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs, agx_copies=()):
     from collections import defaultdict
     names, task_keys = defaultdict(set), {}
     by_source, by_step = {}, {}
@@ -600,7 +600,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs):
     for job in jobs:
         if not job.get('verified') or job.get('state') != '完成' or not job.get('destination'):
             continue
-        if job.get('action') not in ('upload-tianji','upload-grus'):
+        if job.get('action') not in ('upload-tianji','upload-grus','upload-agx'):
             continue
         source = Path(job['source'])
         if not any(root in source.parents for root in ROOTS):
@@ -636,7 +636,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs):
         by_source[source_key] = row
         original_sources[str(path)] = row
         if row is local:
-            row['grusTask'] = grus.suggested_task(path, ROOTS)
+            row['grusTask'] = grus.deployment_task(path)
 
     aliases = defaultdict(set)
     for copy in grus_copies:
@@ -648,11 +648,12 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs):
         if known:
             row['grusTask'] = next(iter(known)) if len(known)==1 else ''
 
-    for store, copies in [('grus', grus_copies), ('tianji', tianji_copies)]:
-        root = Path('/mnt/data0/arx_ckpts' if store=='grus' else '/WD/tianji/models')
+    for store, copies in [('grus', grus_copies), ('tianji', tianji_copies), ('agx', agx_copies)]:
+        root = Path({'grus':'/mnt/data0/arx_ckpts','tianji':'/WD/tianji/models','agx':'/home/agilex/ckpts'}[store])
         for copy in copies:
             dst = Path(copy['destination'])
-            step = int(re.search(r'\d+$', dst.name)[0])
+            step = discovery.step_of(dst)
+            step_key = step if step is not None else dst.name
             row = by_source.get(copy.get('sourceKey'))
             group = task_keys.get(copy.get('taskKey'))
             sources = uploads.get(str(dst), set())
@@ -665,14 +666,14 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs):
             if not group:
                 group = str(dst if dst.parent==root else dst.parent)
             if row is None:
-                row = by_step.get((group,step))
+                row = by_step.get((group,step_key))
             if row is None:
                 path = str(dst)
                 row = dict(path=path,group=group,name=dst.name,step=step,present=False,bytes=copy['bytes'],
                            updated=copy['updated'],copies=[])
                 if names[dst.parent.name] and not copy.get('sourceKey') and not copy.get('taskKey'):
                     row['attribution']='unconfirmed'
-                by_step[group,step] = rows[path] = row
+                by_step[group,step_key] = rows[path] = row
             verified = False
             if copy.get('sourceKey') and row is by_source.get(copy['sourceKey']) and grus.source_keys(Path(row['path']))[1]==copy['sourceKey']:
                 verified = True
@@ -706,7 +707,7 @@ def archived_checkpoint_metrics(group):
     return nas.remote('checkpoint-metrics',group=str(parent),exclude=present)
 
 
-def checkpoint_sources(tianji_inventory=None):
+def checkpoint_sources(tianji_inventory=None, remote_inventories=None, relay_available=False):
     rows={}
     scan=discovery.snapshot(H)
     discovered={r['path']:r for r in scan['items']}
@@ -718,7 +719,7 @@ def checkpoint_sources(tianji_inventory=None):
                     record=discovered.get(str(path),{})
                     rows[str(path)]=dict(record,path=str(path),group=record.get('group',training_group(path)),name=name,present=True,bytes=size,
                                          localUpdated=int(path.stat().st_mtime),updated=int(path.stat().st_mtime),copies=[],
-                                         transferable=bool(path.is_dir() and CK_NAME.fullmatch(name) and record.get('format','huggingface') in ('huggingface','pytorch')))
+                                         transferable=path.is_dir() or path.is_file(),kind=record.get('kind','directory' if path.is_dir() else 'file'))
             except OSError:pass
     note=''
     try:
@@ -737,17 +738,29 @@ def checkpoint_sources(tianji_inventory=None):
         if c.get('verified') and destination!=str(path) and destination in rows:
             replica=rows.pop(destination)
             row.setdefault('otherLocal',[]).append(dict(path=destination,bytes=replica['bytes'],store='NAS',format=replica.get('format')))
-    try:
-        remote = grus.checkpoints()
-    except (OSError, ValueError, subprocess.SubprocessError):
-        remote = {'items': []}
-        note = ' · '.join(filter(None, (note, '当前账号暂时无法读取 Grus')))
-    if remote.get('partial'):
-        note = ' · '.join(filter(None, (note, '部分 Grus 目录不可读取或缺少推理文件')))
-    if tianji_inventory is None:
-        tianji_inventory = {'items': [], 'unavailable': True}
-    if tianji_inventory.get('unavailable') or tianji_inventory.get('partial'):
-        note = ' · '.join(filter(None,(note,'Tianji 目录暂时无法完整读取')))
+    inventories = remote_inventories or {'Tianji': tianji_inventory or {'items': [], 'unavailable': True}}
+    remote = inventories.get('Grus', {'items': [], 'unavailable': True})
+    tianji_inventory = inventories.get('Tianji', {'items': [], 'unavailable': True})
+    for target in grus.TARGETS:
+        status=inventories.get(target, {'unavailable':True})
+        if status.get('unavailable'):
+            note=' · '.join(filter(None,(note,target+' 连接暂时不可用')))
+    for row in rows.values():
+        path=Path(row['path'])
+        present=row.get('present',False)
+        local=present and row.get('localStore','H800')!='NAS'
+        root=Path(nas.NAS_ROOT)/('atlas-checkpoints-'+H.name)
+        parent=root if root.exists() else Path(nas.NAS_ROOT)
+        nas_ok=nas.enabled() and os.access(parent,os.W_OK|os.X_OK)
+        capabilities={'NAS':dict(allowed=local and nas_ok, reason='' if local and nas_ok else
+                      '此文件已位于 NAS' if present and not local else '本地副本已清理' if not present else 'NAS 未挂载或当前账号无写入权限')}
+        for target in grus.TARGETS:
+            status=inventories.get(target,{'unavailable':True})
+            cap=grus.capability(path,target) if present else dict(allowed=False,reason='本地副本已清理')
+            if cap['allowed'] and (not relay_available or status.get('unavailable') or status.get('writable') is False):
+                cap=dict(allowed=False,reason='请使用 node11 登录后上传' if not relay_available else target+' 连接不可用或目标目录无写入权限')
+            capabilities[target]=cap
+        row['uploadCapabilities']=capabilities
     # An ambiguous mounted NAS directory must not count as a second training run.
     local_names={Path(row['group']).name:row['group'] for row in rows.values()
                  if row.get('localStore','H800')!='NAS' and row.get('attribution')!='unconfirmed'}
@@ -759,7 +772,7 @@ def checkpoint_sources(tianji_inventory=None):
     # A backup without source evidence is visible for review, not a second training run.
     pending=[row for row in rows.values() if row.get('attribution')=='unconfirmed']
     rows={key:row for key,row in rows.items() if row.get('attribution')!='unconfirmed'}
-    merge_checkpoint_locations(rows,remote['items'],tianji_inventory['items'],nas.job_list())
+    merge_checkpoint_locations(rows,remote['items'],tianji_inventory['items'],nas.job_list(),inventories.get('AGX',{}).get('items',[]))
     pending.extend(row for row in rows.values() if row.get('attribution')=='unconfirmed')
     rows={key:row for key,row in rows.items() if row.get('attribution')!='unconfirmed'}
     groups={}
@@ -810,33 +823,38 @@ def route(method, target, body):
         return 200,dict(result,inventory=profile_inventory())
     if method=='POST' and u.path in ('/api/upload','/api/remove-local'):
         destination=body.get('destination','NAS') if u.path=='/api/upload' else 'NAS'
-        if destination not in ('NAS','Grus','Tianji'):return 400,{'error':'未知的上传目标'}
+        if destination not in ('NAS',*grus.TARGETS):return 400,{'error':'未知的上传目标'}
         if destination=='NAS' and not nas.enabled(): raise PermissionError(nas.unavailable_note())
         path=Path(body.get('path',''))
         if path.name not in checkpoint_groups(H).get(path.parent,{}):
             return 400,{'error':'请选择已登记的 H800 checkpoint'}
         source=checkpoint_read_safe(path)
         record=next((r for r in discovery.snapshot(H)['items'] if r['path']==str(path)),{})
-        if discovery.storage(source)=='NAS' or not CK_NAME.fullmatch(path.name) or record.get('format','huggingface') not in ('huggingface','pytorch'):
-            return 400,{'error':'该原生格式已登记，当前传输器不支持此格式；请使用其训练框架的导出功能'}
-        if not source.is_dir() or path.is_symlink():
-            return 400,{'error':'本地 checkpoint 目录不可用'}
+        if not (source.is_dir() or source.is_file()) or path.is_symlink():
+            return 400,{'error':'本地 checkpoint 不可用'}
+        if destination=='NAS' and discovery.storage(source)=='NAS':
+            return 409,{'error':'此 checkpoint 已位于 NAS，无需重复上传'}
         action='remove' if u.path=='/api/remove-local' else 'upload'
-        if destination in ('Grus','Tianji'):action='upload-'+destination.lower()
+        if action=='remove' and (not source.is_dir() or discovery.storage(source)=='NAS'):
+            return 400,{'error':'本地清理仅支持 H800 checkpoint 目录'}
+        if destination in grus.TARGETS:
+            capability=grus.capability(source,destination)
+            if not capability['allowed']:return 400,{'error':capability['reason']}
+            action='upload-'+destination.lower()
         if action=='remove' and not any(c['verified'] and c['source']==str(path) for c in nas.remote('checkpoints')):
             return 409,{'error':'未找到已校验的 NAS 副本'}
-        grant=body.get('tianjiGrant') if action=='upload-tianji' else None
-        if action=='upload-tianji' and not re.fullmatch('[0-9a-f]{32}',grant or ''):
-            return 403,dict(error='请通过 Atlas 登录后提交 Tianji 上传')
-        meta = dict(name=path.name,group=str(path.parent),path=str(path),resolved=str(source),kind='checkpoint')
+        grant=body.get('transferGrant',body.get('tianjiGrant')) if destination in grus.TARGETS else None
+        if destination in grus.TARGETS and not re.fullmatch('[0-9a-f]{32}',grant or ''):
+            return 403,dict(error='请通过 Atlas 登录后提交远端上传')
+        meta = dict(name=path.name,group=str(path.parent),path=str(path),resolved=str(source),kind='checkpoint',artifactKind='file' if source.is_file() else 'directory')
         if action == 'upload-grus':
-            task = body.get('grusTask', grus.suggested_task(path, ROOTS))
+            task = body.get('grusTask') or grus.deployment_task(path)
             if not grus.valid_task(task):
                 return 400, dict(error='请指定明确的训练任务目录名，不能使用路径、公共目录名或 checkpoint 编号')
             meta['grusTask'] = task
         return 202,nas.enqueue(meta,action,grant)
     routes={'/api/job-command':lambda:lookup_command(q.get('id','')),'/api/nas':nas.catalog,'/api/uploads':nas.job_list,'/api/cluster':cluster,'/api/checkpoint-groups':lambda:checkpoint_index(H),'/api/checkpoints':lambda:checkpoint_detail(H,q.get('group',''),checkpoint_read_safe),'/api/size':lambda:measure(q),'/api/overview':overview,'/api/jobs':jobs,'/api/files':lambda:files(q),'/api/detail':lambda:detail(q.get('id',''),(q.get('metric'),q.get('axis')))}
-    routes['/api/checkpoint-sources']=lambda:checkpoint_sources(body.get('tianjiInventory'))
+    routes['/api/checkpoint-sources']=lambda:checkpoint_sources(body.get('tianjiInventory'),body.get('remoteInventories'),body.get('relayAvailable',False))
     routes['/api/checkpoint-discovery']=checkpoint_discovery_status
     routes['/api/checkpoint-archive-metrics']=lambda:archived_checkpoint_metrics(q.get('group',''))
     routes['/api/training-summary']=lambda:charts.training_summary(H,safe)

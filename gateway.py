@@ -25,6 +25,23 @@ from cpu_usage import live_cpu_sample
 import storage_usage
 import tianji
 import grus
+from concurrent.futures import ThreadPoolExecutor
+
+remote_inventory_cache = {}
+remote_inventory_lock = threading.Lock()
+
+
+def transfer_inventories():
+    def read(target):
+        try:
+            return target, grus.checkpoints(target)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return target, dict(items=[], unavailable=True)
+    with remote_inventory_lock:
+        if time.monotonic()-remote_inventory_cache.get('at',0)>30:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                remote_inventory_cache.update(at=time.monotonic(), value=dict(pool.map(read,grus.TARGETS)))
+        return remote_inventory_cache['value']
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CURRENT = ROOT / 'current'
@@ -401,21 +418,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.command=='GET' and path=='/api/training-usage':
             body={'outcomes':{p.stem:json.loads(p.read_bytes()) for p in (PROFILES/'outcomes').glob('*.json')}}
         if self.command=='GET' and path=='/api/checkpoint-sources':
-            try:
-                body = {'tianjiInventory': grus.checkpoints('Tianji')}
-            except (OSError, ValueError, subprocess.SubprocessError):
-                body = {'tianjiInventory': {'items': [], 'unavailable': True}}
+            body = {'remoteInventories': transfer_inventories(), 'relayAvailable': worker.node==DEFAULT_NODE}
         grant=None
-        if self.command=='POST' and path=='/api/upload' and body.get('destination')=='Tianji':
+        if self.command=='POST' and path=='/api/upload' and body.get('destination') in grus.TARGETS:
             if worker.node!=DEFAULT_NODE:
-                return self.reply(409,{'error':'Tianji 上传服务位于 node11，请选择 node11 登录后提交'})
-            grant=tianji.authorize(worker.user,body.get('path'))
-            body['tianjiGrant']=grant.name
+                return self.reply(409,{'error':'远端上传服务位于 node11，请选择 node11 登录后提交'})
+            grant=tianji.authorize(worker.user,body.get('path'),body['destination'],body.get('grusTask') if body['destination']=='Grus' else None)
+            body['transferGrant']=grant.name
         try:
             code,data=worker.call(self.command,self.path,body)
             if grant and (code!=202 or data.get('id')!=grant.name):
                 grant.unlink(missing_ok=True)
         except (OSError,subprocess.SubprocessError):
+            if grant:grant.unlink(missing_ok=True)
             if subprocess.run([*worker.base[:-1],'-O','check',worker.base[-1]],capture_output=True,timeout=3).returncode==0:
                 return self.reply(503,{'error':'H800 暂时未响应，登录仍然有效，请重试'})
             with guard:removed=sessions.pop(token,None)

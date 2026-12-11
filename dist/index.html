@@ -104,6 +104,7 @@ html[data-theme=dark]{color-scheme:dark;--paper:#17181c;--ink:#ecedf2;--soft:#b1
 .ck-toolbar .ck-band{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;min-height:30px}
 .ck-band>small{font-size:11px;color:var(--soft);letter-spacing:.06em}
 .ck-target{display:inline-flex;align-items:center;gap:2px}
+.ck-unavailable{max-width:220px;white-space:normal}.ck-destination[data-destination="AGX"]{--ck-accent:var(--cyan,#409bac)}
 .ck-detail{--ck-h800:#245d9b;--ck-nas:#226c4b;--ck-grus:#7142a2;--ck-tianji:#95500c}
 [data-theme=dark] .ck-detail{--ck-h800:#9ac9ff;--ck-nas:#8fddb4;--ck-grus:#d0a6ff;--ck-tianji:#ffc281}
 .ck-local-name{--ck-accent:var(--ck-h800)}
@@ -638,14 +639,14 @@ function datasetGraphics(rows){
 }
 function ckGraphics(groups){
  const top=[...groups].sort((a,b)=>b.bytes-a.bytes).slice(0,4);
- return '<div class="res-graphics"><section class="surface graphic"><h2>已登记 Checkpoints</h2><div class="metric-big">'+groups.reduce((s,x)=>s+x.count,0)+'</div><small>'+groups.length+' 个任务目录 · 已盘点 '+fmt(groups.reduce((s,x)=>s+x.bytes,0))+'</small></section>'+graphBars('占用最大的任务',top.map(g=>[groupLabel(g),g.bytes,fmt(g.bytes)]),ckStore==='all'?'每个 checkpoint 优先取 H800，其次取 NAS、Grus 或 Tianji':'按当前来源的盘点字节数','violet')+'</div>'
+ return '<div class="res-graphics"><section class="surface graphic"><h2>已登记 Checkpoints</h2><div class="metric-big">'+groups.reduce((s,x)=>s+x.count,0)+'</div><small>'+groups.length+' 个任务目录 · 已盘点 '+fmt(groups.reduce((s,x)=>s+x.bytes,0))+'</small></section>'+graphBars('占用最大的任务',top.map(g=>[groupLabel(g),g.bytes,fmt(g.bytes)]),ckStore==='all'?'每个 checkpoint 优先取 H800，其次取 NAS、Grus、Tianji 或 AGX':'按当前来源的盘点字节数','violet')+'</div>'
 }
 async function fetchNAS(){
  if(nasWhen&&Date.now()-nasWhen<30000)return;
  try{nasEntry=await api('nas');nasIssue=nasEntry.note||(nasEntry.partial?'部分 NAS 目录不可读':'')}catch{nasIssue='NAS 暂时无法读取'}
  nasWhen=Date.now()
 }
-const uploadTarget=t=>({'upload-grus':'Grus','upload-tianji':'Tianji'})[t.action]||'NAS';
+const uploadTarget=t=>({'upload-grus':'Grus','upload-tianji':'Tianji','upload-agx':'AGX'})[t.action]||'NAS';
 const transferDone=t=>t.state==='完成'||t.state==='失败';
 function transferError(job){
  const error=job.error||'传输失败，请查看任务详情。';
@@ -698,7 +699,7 @@ function checkpointProgress(path){
  return (notice?'<p class="feedback">'+esc(notice)+'</p>':'')+(removal?(removal.state==='完成'?'<small>本地已清理'+(removal.bytes?' · '+fmt(removal.bytes):'')+'</small>':cleanupMeter(removal)):'')+[...latest.values()].filter(t=>['传输中','校验中','重新校验','失败'].includes(t.state)).map(uploadMeter).join('');
 }
 let transfersExpanded=false,transfersUnavailable=false;
-const transferWaiting=t=>['待传输','等待复核'].includes(t.state);
+const transferWaiting=t=>['待传输','等待复核','等待目标通道'].includes(t.state);
 function transferPanel(){
  const active=transferRows.filter(t=>!transferDone(t));
  const running=active.filter(t=>!transferWaiting(t)).sort((a,b)=>a.started-b.started);
@@ -714,7 +715,7 @@ function transferPanel(){
  const shown=transfersExpanded?rows:rows.slice(0,4);
  const counts=running.length+' 项执行中 · '+waiting.length+' 项等待'+(failed.length?' · '+failed.length+' 项失败':'');
  return '<section class="surface transfer-panel" aria-labelledby="transferTitle"><div class="line"><h2 id="transferTitle">传输任务</h2><small>'+counts+'</small></div>'+
- '<p class="disk-note">NAS、Grus 与 Tianji 分别排队，可同时传输。同一目标每次执行一项，NAS 校验与本地清理共用 NAS 队列。等待项按提交时间展示。</p>'+
+ '<p class="disk-note">NAS、Grus、Tianji 与 AGX 分别排队，可同时传输。远端目标在各账号之间共用传输通道，NAS 校验与本地清理共用 NAS 队列。等待项按提交时间展示。</p>'+
  (transfersUnavailable?'<p class="feedback" role="status">传输状态暂时无法更新，当前显示上次读取的记录。</p>':'')+
  (shown.length?'<div class="transfer-list">'+shown.map(t=>{
   const group=t.meta?.group||t.source.slice(0,t.source.lastIndexOf('/'));
@@ -929,7 +930,7 @@ function taskRow(g,peak){
  const time=date?'<time datetime="'+date.toISOString()+'">'+esc(date.toLocaleDateString('zh-CN'))+'<small>'+esc(date.toLocaleTimeString('zh-CN',{hour12:false}))+'</small></time>':'时间未知';
  return '<tr><td class="task-main"><div class="task-identity"><i class="task-folder" aria-hidden="true"></i><div class="task-text">'+
   button('group',g.path,name,'task-name','title="'+attr(full)+'" aria-label="'+attr(full)+'"')+(id.context?'<small title="'+attr(id.hint)+'">'+esc(id.context)+'</small>':'')+'</div>'+copyButton(g.copyPath)+'</div></td>'+
-  '<td class="task-origins"><div>'+origin('H800',g.h800)+origin('NAS',g.nas)+origin('Grus',g.grus)+origin('Tianji',g.tianji)+'</div></td><td class="task-time">'+time+'</td>'+
+  '<td class="task-origins"><div>'+origin('H800',g.h800)+origin('NAS',g.nas)+origin('Grus',g.grus)+origin('Tianji',g.tianji)+origin('AGX',g.agx)+'</div></td><td class="task-time">'+time+'</td>'+
   '<td class="task-count"><b>'+g.count+'</b><small> 个</small></td><td class="task-size"><b>'+size+'</b><div class="task-capacity" aria-hidden="true">'+fill+'</div>'+
   (known&&g.unmeasured?'<small>另有 '+g.unmeasured+' 项待统计</small>':'')+'</td></tr>';
 }
@@ -955,26 +956,27 @@ function checkpointStorageLocations(c){
  return [...locations.values()];
 }
 function checkpointLocations(c){
- const local=c.present&&c.localStore!=='NAS'&&c.transferable!==false;
+ const local=c.present&&c.localStore!=='NAS';
  const nasCopy=[...c.copies].sort((a,b)=>Number(b.verified)-Number(a.verified)||b.updated-a.updated)[0];
  let localTools=c.present?'<span class="ck-target"><span class="ck-local-name">'+esc(c.localStore||'H800')+'</span>'+checkpointCopyIcon(c.localStore||'H800',c.path)+'<small>'+(c.localBytes==null?'待统计':fmt(c.localBytes))+'</small></span>':'';
  for(const replica of c.otherLocal||[])localTools+='<span class="ck-target">'+esc(replica.store||'H800')+' '+checkpointCopyIcon(replica.store||'H800',replica.path)+'</span>';
- if(local&&overview.checkpointUploadEnabled&&c.copies.some(x=>x.verified&&x.source===c.path))localTools+=button('removeck',c.path,'删除 H800 本地副本','outline ck-danger');
+ if(local&&c.kind!=='file'&&overview.checkpointUploadEnabled&&c.copies.some(x=>x.verified&&x.source===c.path))localTools+=button('removeck',c.path,'删除 H800 本地副本','outline ck-danger');
  let targets='';
- for(const dest of ['NAS','Grus','Tianji']){
+ for(const dest of ['NAS','Grus','Tianji','AGX']){
   const job=transferRows.find(t=>t.source===c.path&&t.action!=='remove'&&uploadTarget(t)===dest);
-  const copy=dest==='NAS'?nasCopy:dest==='Grus'?c.grus:c.tianji;
+  const copy=dest==='NAS'?nasCopy:c[dest.toLowerCase()];
   const stored=!!copy?.verified&&(dest!=='NAS'||!local||copy.source===c.path);
-  const allowed=local&&(dest!=='NAS'||overview.checkpointUploadEnabled);
-  if(!allowed&&!copy&&!job)continue;
+  const cap=c.uploadCapabilities?.[dest];
+  const allowed=!!cap?.allowed;
+  const reason=cap?.reason||(!c.present?'本地副本已清理':'正在核对上传条件');
   const path=copy?.destination||'';
   const grusAttrs=dest==='Grus'?'data-grus-task="'+attr(c.grusTask||'')+'" ':'';
   const attributes=grusAttrs+'data-destination="'+dest+'" data-stored-path="'+attr(path)+'"'+(stored?' data-stored':'')+
    (copy?.previouslyVerified?' data-prior-check':'')+(copy&&!stored?' data-unverified':'')+(allowed?'':' data-readonly')+' disabled';
   const hint=dest==='NAS'?(stored?'完整副本已校验':'完整 checkpoint 副本'):'推理权重、配置和 tokenizer';
   const others=(dest==='NAS'?c.copies:c[dest.toLowerCase()+'Copies']||[]).filter(x=>x.destination!==path);
-  targets+='<span class="ck-target">'+button('upload',c.path,'上传到 '+dest,'ck-destination',attributes+' title="'+hint+'"')+checkpointCopyIcon(dest,path||(dest==='NAS'?job?.destination:''))+
-   (copy?'<small>'+fmt(copy.bytes)+'</small>':'')+others.map(x=>checkpointCopyIcon(dest,x.destination)+'<small>'+fmt(x.bytes)+'</small>').join('')+'</span>';
+  targets+='<span class="ck-target">'+button('upload',c.path,'上传到 '+dest,'ck-destination',attributes+' title="'+attr(allowed?hint:reason)+'"')+checkpointCopyIcon(dest,path||(dest==='NAS'?job?.destination:''))+
+   (!allowed&&!stored&&!job?'<small class="ck-unavailable" title="'+attr(reason)+'">'+esc(reason.includes('训练框架导出')?'需先导出推理格式':reason)+'</small>':'')+(copy?'<small>'+fmt(copy.bytes)+'</small>':'')+others.map(x=>checkpointCopyIcon(dest,x.destination)+'<small>'+fmt(x.bytes)+'</small>').join('')+'</span>';
  }
  return '<div class="ck-toolbar">'+(localTools?'<div class="ck-band"><small>本地</small>'+localTools+'</div>':'')+
   (targets?'<div class="ck-band ck-actions"><small>远端</small>'+targets+'</div>':'')+'</div>'+
@@ -984,17 +986,18 @@ function sourceGroups(items){
  const grouped=new Map();
  for(const row of items){
   let g=grouped.get(row.group);
-  if(!g){g={path:row.group,name:row.group.split('/').pop(),identity:ckSources?.identities?.[row.group],count:0,bytes:0,unmeasured:0,updated:0,h800:0,nas:0,grus:0,tianji:0,copyPath:row.group};grouped.set(row.group,g)}
+  if(!g){g={path:row.group,name:row.group.split('/').pop(),identity:ckSources?.identities?.[row.group],count:0,bytes:0,unmeasured:0,updated:0,h800:0,nas:0,grus:0,tianji:0,agx:0,copyPath:row.group};grouped.set(row.group,g)}
   g.count++;g.bytes+=row.bytes||0;if(row.bytes==null)g.unmeasured++;
   if(row.present&&row.localStore!=='NAS'||row.otherLocal?.some(r=>r.store==='H800'))g.h800++;if(row.copies.length||row.present&&row.localStore==='NAS'||row.otherLocal?.some(r=>r.store==='NAS'))g.nas++;
   if(row.grus)g.grus++;
   if(row.tianji)g.tianji++;
+  if(row.agx)g.agx++;
   if(ckStore!=='all'&&row.displayPath)g.copyPath=row.displayPath.slice(0,row.displayPath.lastIndexOf('/'));
   g.updated=Math.max(g.updated,row.updated);
  }
  return [...grouped.values()].sort((a,b)=>b.updated-a.updated||a.path.localeCompare(b.path));
 }
-function groupDetailView(g,items){return '<article class="surface below ck-detail"><div class="line">'+button('backgroups','1','← 全部训练任务','link')+'<small>'+items.length+' 个 checkpoint</small></div><h2 class="long-title">'+esc(groupLabel(g))+'</h2>'+copyButton(g.copyPath)+tableMarkup(['Checkpoint / 路径','更新时间 ↓','Step','Epoch / 总轮数','训练 loss','学习率','盘点大小'],items.map(c=>'<tr class="ck-values"><td><b>'+esc(c.name)+'</b>'+(c.format?'<small>'+esc(c.format)+(c.transferable===false?' · 原生格式':'')+'</small>':'')+'</td><td>'+esc(updatedLabel(c))+'</td><td>'+numeric(c.step,0)+'</td><td>'+numeric(c.epoch)+' / '+numeric(c.epochs)+'</td><td>'+numeric(c.loss,8)+'<small class="sample-step">'+atStep(c.lossStep,c.step)+'</small></td><td>'+esc(c.lr==null?'—':Number(c.lr).toExponential(3))+'<small class="sample-step">'+atStep(c.lrStep,c.step)+'</small></td><td>'+fmt(c.bytes)+'</td></tr><tr class="ck-tools-row"><td colspan="7">'+checkpointLocations(c)+'</td></tr>'))+'<p class="disk-note">优先读取本地训练状态。本地 checkpoint 已清理时，从来源路径匹配且已校验的 NAS 副本读取。loss 和学习率分别取保存步或此前最近一次记录，缺少数据时显示 —。</p></article>'}
+function groupDetailView(g,items){return '<article class="surface below ck-detail"><div class="line">'+button('backgroups','1','← 全部训练任务','link')+'<small>'+items.length+' 个 checkpoint</small></div><h2 class="long-title">'+esc(groupLabel(g))+'</h2>'+copyButton(g.copyPath)+tableMarkup(['Checkpoint / 路径','更新时间 ↓','Step','Epoch / 总轮数','训练 loss','学习率','盘点大小'],items.map(c=>'<tr class="ck-values"><td><b>'+esc(c.name)+'</b>'+(c.format?'<small>'+esc(c.format)+'</small>':'')+'</td><td>'+esc(updatedLabel(c))+'</td><td>'+numeric(c.step,0)+'</td><td>'+numeric(c.epoch)+' / '+numeric(c.epochs)+'</td><td>'+numeric(c.loss,8)+'<small class="sample-step">'+atStep(c.lossStep,c.step)+'</small></td><td>'+esc(c.lr==null?'—':Number(c.lr).toExponential(3))+'<small class="sample-step">'+atStep(c.lrStep,c.step)+'</small></td><td>'+fmt(c.bytes)+'</td></tr><tr class="ck-tools-row"><td colspan="7">'+checkpointLocations(c)+'</td></tr>'))+'<p class="disk-note">优先读取本地训练状态。本地 checkpoint 已清理时，从来源路径匹配且已校验的 NAS 副本读取。loss 和学习率分别取保存步或此前最近一次记录，缺少数据时显示 —。</p></article>'}
 async function resourceView(){
  const tab=assetTab,chosen=groupPath;
  let tabs='<div class="tags asset-tabs">'+button('assetnav','ck','Checkpoints','tab','aria-pressed="'+(tab==='ck')+'"')+button('assetnav','datasets','Datasets','tab','aria-pressed="'+(tab==='datasets')+'"')+'</div>';
@@ -1015,7 +1018,7 @@ async function resourceView(){
  return tabs+datasetGraphics(all)+locations+(nasIssue?'<p class="feedback">'+esc(nasIssue)+'</p>':'')+chooser+form+list+storage}
  if(!ckSources)ckSources=await api('checkpoint-sources');
  try{await readTransfers()}catch{transfersUnavailable=true}
- tabs+='<div class="tools" aria-label="Checkpoint 来源">'+button('openscan','1','按路径检索','outline')+[['all','全部来源'],['H800','H800'],['NAS','NAS'],['Grus','Grus'],['Tianji','Tianji']].map(([id,n])=>button('ckstore',id,n,'chip','aria-pressed="'+(ckStore===id)+'"')).join('')+'</div>'+(ckSources.note?'<p class="feedback">'+esc(ckSources.note)+'</p>':'');
+ tabs+='<div class="tools" aria-label="Checkpoint 来源">'+button('openscan','1','按路径检索','outline')+[['all','全部来源'],['H800','H800'],['NAS','NAS'],['Grus','Grus'],['Tianji','Tianji'],['AGX','AGX']].map(([id,n])=>button('ckstore',id,n,'chip','aria-pressed="'+(ckStore===id)+'"')).join('')+'</div>'+(ckSources.note?'<p class="feedback">'+esc(ckSources.note)+'</p>':'');
  const coverage=ckSources.discovery;
  if(coverage){
   const status=coverage.status==='scanning'?'正在发现训练产物':coverage.status==='partial'?'部分目录尚未覆盖':'本轮发现完成';
@@ -1029,14 +1032,14 @@ async function resourceView(){
   const nas=[...c.copies].sort((a,b)=>Number(b.verified)-Number(a.verified)||b.updated-a.updated)[0];
   const local=c.present?{destination:c.path,bytes:c.bytes,updated:c.localUpdated}:null;
   const replicas=c.otherLocal||[];
-  const sources={H800:c.localStore!=='NAS'?local:replicas.find(r=>r.store==='H800'),NAS:nas||(c.localStore==='NAS'?local:null)||replicas.find(r=>r.store==='NAS'),Grus:c.grus,Tianji:c.tianji};
+  const sources={H800:c.localStore!=='NAS'?local:replicas.find(r=>r.store==='H800'),NAS:nas||(c.localStore==='NAS'?local:null)||replicas.find(r=>r.store==='NAS'),Grus:c.grus,Tianji:c.tianji,AGX:c.agx};
   for(const key of ['H800','NAS'])if(sources[key]&&!sources[key].destination)sources[key]={...sources[key],destination:sources[key].path,updated:c.updated};
-  const copy=ckStore==='all'?(local||nas||c.grus||c.tianji):sources[ckStore];
+  const copy=ckStore==='all'?(local||nas||c.grus||c.tianji||c.agx):sources[ckStore];
   return copy?[{...c,localBytes:local?.bytes,displayPath:copy.destination,bytes:copy.bytes,updated:ckStore==='all'?c.updated:copy.updated}]:[];
  });
  const groups=sourceGroups(items);
  if(chosen){
-  const oldGroup=items.find(c=>[c.path,...c.copies.map(x=>x.destination),c.grus?.destination,c.tianji?.destination].some(p=>p&&p.slice(0,p.lastIndexOf('/'))===chosen))?.group;
+  const oldGroup=items.find(c=>[c.path,...c.copies.map(x=>x.destination),c.grus?.destination,c.tianji?.destination,c.agx?.destination].some(p=>p&&p.slice(0,p.lastIndexOf('/'))===chosen))?.group;
   const g=groups.find(x=>x.path===chosen)||groups.find(x=>x.path===oldGroup);
   if(!g)return tabs+'<p class="empty">该来源中没有此任务的 checkpoint。</p>'+button('backgroups','1','返回任务列表')+transfers;
   const selected=items.filter(c=>c.group===g.path);

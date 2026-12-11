@@ -1,6 +1,7 @@
 """Read inference checkpoint metadata on the Grus host. No weight tensors are read."""
 import hashlib
 import json
+import os
 import re
 import socket
 import sys
@@ -58,7 +59,7 @@ def read_checkpoint(folder):
 
 
 def inventory(store='Grus'):
-    hostname, root = {'Grus': ('grus', ROOT), 'Tianji': ('marvin-thor', Path('/WD/tianji/models'))}[store]
+    hostname, root = {'Grus': ('grus', ROOT), 'Tianji': ('marvin-thor', Path('/WD/tianji/models')), 'AGX': ('agilex', Path('/home/agilex/ckpts'))}[store]
     if socket.gethostname().split('.')[0].lower() != hostname:
         raise ValueError('Unexpected host')
     rows = []
@@ -69,7 +70,7 @@ def inventory(store='Grus'):
         try:
             folders = [parent] if CHECKPOINT.fullmatch(parent.name) else parent.iterdir()
             for folder in folders:
-                if CHECKPOINT.fullmatch(folder.name) and not folder.is_symlink() and folder.is_dir():
+                if (CHECKPOINT.fullmatch(folder.name) or (folder/'.atlas-grus-source.json').is_file()) and not folder.is_symlink() and folder.is_dir():
                     try:
                         row = read_checkpoint(folder)
                         if row:
@@ -80,7 +81,7 @@ def inventory(store='Grus'):
                         partial = True
         except OSError:
             partial = True
-    return dict(items=rows, partial=partial)
+    return dict(items=rows, partial=partial, writable=os.access(root,os.W_OK|os.X_OK))
 
 
 if __name__ == '__main__':

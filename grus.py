@@ -37,11 +37,35 @@ def json_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def source_keys(path):
+def source_keys(path, user=None):
     # Scratch paths on different nodes identify different files.
     node = os.uname().nodename if path.parts[1:2] == ('scratch',) else ''
-    task = json_digest(['H800', Path.home().name, node, str(path.parent)])
+    task = json_digest(['H800', user or Path.home().name, node, str(path.parent)])
     return task, json_digest([task, path.name])
+
+
+def deployment_task(path, user=None):
+    user = user or Path.home().name
+    parent = path.parent
+    while parent != parent.parent and (parent.name.casefold() in CONTAINERS | {'train'} or re.fullmatch(r'(?:checkpoint-|global_step_)?[0-9]+',parent.name)):
+        parent = parent.parent
+    title = re.sub(r'[^A-Za-z0-9_.-]', '-', parent.name)[:90].strip('-.') or 'training'
+    return user + '-' + title + '-' + source_keys(path, user)[0][:10]
+
+
+TARGETS = ('Grus', 'Tianji', 'AGX')
+
+
+def capability(path, target):
+    if target not in TARGETS:
+        raise ValueError('未知上传目标')
+    try:
+        files = inference_files(path)
+        return dict(allowed=True, bytes=sum(v[2] for v in files.values()), payload='huggingface')
+    except PermissionError:
+        return dict(allowed=False, reason='当前 H800 账号无权读取该推理文件')
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        return dict(allowed=False, reason=target+' 需要完整的 Hugging Face 推理权重、分片索引和 config.json；请先由训练框架导出。'+str(error)[:100])
 
 
 def source_stamp(inventory):
@@ -53,12 +77,13 @@ import fcntl, hashlib, json, os, pathlib, re, shutil, socket, sys
 q = json.load(sys.stdin)
 label = q['target']
 hostname, directory = {'Grus': ('grus', '/mnt/data0/arx_ckpts'),
-                       'Tianji': ('marvin-thor', '/WD/tianji/models')}[label]
+                       'Tianji': ('marvin-thor', '/WD/tianji/models'),
+                       'AGX': ('agilex', '/home/agilex/ckpts')}[label]
 if socket.gethostname().split('.')[0].lower() != hostname:
     raise ValueError('Unexpected SSH host for ' + label)
 root = pathlib.Path(directory)
 group, name = q['group'], q['name']
-if group in ('', '.', '..') or '/' in group or not re.fullmatch(r'(?:checkpoint-|global_step_)?[0-9]+', name):
+if any(not v or v.startswith('.') or '/' in v or chr(92) in v or not v.isprintable() for v in (group,name)):
     raise ValueError('Invalid checkpoint destination')
 parent = root / group
 final = parent / name
@@ -71,7 +96,7 @@ for path in (root, parent, final, stage):
 if not root.is_dir():
     raise ValueError('Checkpoint volume unavailable on ' + label)
 proof_name = '.atlas-grus-source.json'
-if label == 'Grus':
+if q.get('taskKey'):
     owner = q['taskKey']
     if not all(re.fullmatch('[0-9a-f]{64}', q[k]) for k in ('taskKey','sourceKey','payload')):
         raise ValueError('Invalid source identity')
@@ -110,7 +135,7 @@ def verify(folder):
         if h.hexdigest() != record['sha256']:
             raise ValueError('Checksum differs: ' + n)
     extra = {p.name for p in folder.iterdir()} - set(files)
-    if label == 'Grus':
+    if q.get('taskKey'):
         extra.discard(proof_name)
     if extra - {'checkpoint_validation.json','training_complete.json','SHA256SUMS'}:
         raise ValueError('Unexpected files at destination')
@@ -123,7 +148,7 @@ def proof(folder):
                 destination=str(final), files=files, stats={n:file_stamp(folder/n) for n in files})
 
 def require_source():
-    if label != 'Grus': return
+    if not q.get('taskKey'): return
     marker = final / proof_name
     stored = json.loads(marker.read_text()) if marker.is_file() and not marker.is_symlink() else {}
     stored.pop('sourceStamp', None)
@@ -135,7 +160,7 @@ if q['action'] == 'prepare':
     if not final.exists():
         stage.mkdir(mode=0o700, exist_ok=True)
         for child in stage.iterdir():
-            if (child.name not in files and not (label == 'Grus' and child.name == proof_name)) or child.is_symlink() or not child.is_file():
+            if (child.name not in files and not (q.get('taskKey') and child.name == proof_name)) or child.is_symlink() or not child.is_file():
                 raise ValueError('Unexpected staging file')
         needed = sum(max(0, rec['size'] - (stage/n).stat().st_size)
                      if (stage/n).exists() else rec['size'] for n, rec in files.items())
@@ -155,7 +180,7 @@ elif q['action'] == 'publish':
             mask = os.umask(0)
             os.umask(mask)
             stage.chmod(0o777 & ~mask)
-            if label == 'Grus':
+            if q.get('taskKey'):
                 (stage / proof_name).write_text(json.dumps(dict(proof(stage), sourceStamp=q['sourceStamp']),sort_keys=True))
             stage.rename(final)
     finally:
@@ -195,6 +220,8 @@ def inference_files(path, *, descriptor_view=False, include_ctime=False):
         file = path / name
         if (file.is_symlink() and not descriptor_view) or not file.is_file():
             raise ValueError('推理文件缺失或为链接：' + name)
+        if not os.access(file, os.R_OK):
+            raise PermissionError('当前账号无权读取推理文件：' + name)
         st = file.stat()
         result[name] = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
         if include_ctime:
@@ -204,14 +231,14 @@ def inference_files(path, *, descriptor_view=False, include_ctime=False):
 
 def connection(target):
     if target == 'Grus':
-        host = 'gzq@100.64.0.41' if Path.home().name == 'gzqherry' else '100.64.0.41'
-    elif target == 'Tianji':
-        host = 'user@172.30.1.208'
-        password = Path.home()/'.config/h800-atlas/tianji.password'
+        host = 'gzq@100.64.0.41'
+    elif target in ('Tianji', 'AGX'):
+        host = {'Tianji':'user@172.30.1.208','AGX':'agilex@172.30.2.15'}[target]
+        password = Path.home()/'.config/h800-atlas'/(target.lower()+'.password')
         if password.exists():
             info = password.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-                raise PermissionError('Tianji 密码文件须为本人所有，并设置为 600 权限')
+                raise PermissionError(target+' 密码文件须为本人所有，并设置为 600 权限')
             return host, ['sshpass', '-f', str(password), *SSH, '-o', 'NumberOfPasswordPrompts=1']
     else:
         raise ValueError('未知的推理权重上传目标')
@@ -229,11 +256,14 @@ def checkpoints(store='Grus'):
 def upload(path, job, update, transfer, target_name='Grus', *, source_fds=(), source_uid=None):
     group = Path(job['meta']['group']).name
     identity = {}
-    if target_name == 'Grus':
-        group = job['meta'].get('grusTask')
+    if target_name in TARGETS:
+        import pwd
+        user = pwd.getpwuid(source_uid).pw_name if source_uid is not None else Path.home().name
+        group = job['meta'].get('grusTask') if target_name=='Grus' else None
+        group = group or deployment_task(Path(job['source']), user)
         if not valid_task(group):
             raise ValueError('请选择 Grus 训练任务目录后重新上传')
-        task_key, source_key = source_keys(Path(job['source']))
+        task_key, source_key = source_keys(Path(job['source']), user)
         identity = dict(taskKey=task_key, sourceKey=source_key)
     host, ssh = connection(target_name)
     def inventory():

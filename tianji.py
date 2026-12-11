@@ -27,14 +27,16 @@ def grant_dir():
     return Path('/run/user')/str(os.getuid())/'h800-atlas-tianji-grants'
 
 
-def authorize(user, path):
+def authorize(user, path, target='Tianji', task=None):
     if not isinstance(path, str) or not Path(path).is_absolute():
         raise ValueError('无效的 checkpoint 路径')
+    if target not in grus.TARGETS or (task and not grus.valid_task(task)):
+        raise ValueError('上传目标或训练目录无效')
     grants = grant_dir()
     grants.mkdir(mode=0o700, exist_ok=True)
     entry = grants/secrets.token_hex(16)
     with entry.open('x') as stream:
-        json.dump([pwd.getpwnam(user).pw_uid, str(Path(path))], stream)
+        json.dump([pwd.getpwnam(user).pw_uid, str(Path(path)), target, task], stream)
     return entry
 
 
@@ -43,7 +45,7 @@ def upload(path, job, update):
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as sock:
         sock.connect(ADDRESS)
         if peer_uid(sock) != Path(__file__).stat().st_uid:
-            raise PermissionError('Tianji 服务身份无效')
+            raise PermissionError('传输服务身份无效')
         sock.sendall(json.dumps([job['id'], len(files)]).encode())
         for name in files:
             fd = os.open(path/name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -58,7 +60,7 @@ def upload(path, job, update):
         while True:
             packet = sock.recv(MAX_PACKET)
             if not packet:
-                raise ConnectionError('Tianji 上传服务连接中断')
+                raise ConnectionError('传输服务连接中断')
             state, fields = json.loads(packet)
             if state == '失败':
                 raise RuntimeError(fields['error'])
@@ -76,12 +78,16 @@ def receive(sock, update):
     if not re.fullmatch('[0-9a-f]{32}', jid) or type(count) != int or not 1 <= count <= 1024:
         raise ValueError('上传请求无效')
     grant = grant_dir()/jid
-    uid, source = json.loads(grant.read_bytes())
+    authorization = json.loads(grant.read_bytes())
+    uid, source = authorization[:2]
+    target, task = authorization[2:] if len(authorization)==4 else ('Tianji', None)
+    if target not in grus.TARGETS:
+        raise ValueError('无效的上传目标')
     if peer_uid(sock) != uid:
         raise PermissionError('上传任务与当前 H800 账号不匹配')
     grant.unlink()
     source = Path(source)
-    if not re.fullmatch(r'(?:checkpoint-|global_step_)?\d+', source.name):
+    if not source.name or source.name.startswith('.') or not source.name.isprintable():
         raise ValueError('无效的 checkpoint 名称')
     with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
         view = Path(tmp)/source.name
@@ -106,8 +112,12 @@ def receive(sock, update):
         if len(allowed) != count:
             raise ValueError('文件清单包含非推理文件')
         sock.settimeout(None)
-        job = dict(source=str(source), meta=dict(group=str(source.parent)))
-        grus.upload(view, job, update, nas.transfer_files, 'Tianji', source_fds=tuple(fds), source_uid=uid)
+        job = dict(id=jid, source=str(source), meta=dict(group=str(source.parent),grusTask=task))
+        # Serialize writes to the same physical target across accounts, not across targets.
+        with (grant_dir()/('transfer-'+target.lower()+'.lock')).open('a+') as lock:
+            update('等待目标通道')
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            grus.upload(view, job, update, nas.transfer_files, target, source_fds=tuple(fds), source_uid=uid)
 
 
 if __name__ == '__main__':
