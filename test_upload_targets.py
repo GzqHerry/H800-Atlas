@@ -62,7 +62,7 @@ class DestinationTests(unittest.TestCase):
                 cap=grus.capability(Path('/workspace/other/model'),target)
                 self.assertFalse(cap['allowed']);self.assertIn('无权读取',cap['reason'])
 
-    def test_api_allows_native_nas_but_explains_inference_requirement(self):
+    def test_api_allows_native_uploads_without_conversion(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'global_step_1940';p.mkdir();(p/'.metadata').write_text('{}')
             scan=dict(items=[dict(path=str(p),format='pytorch-dcp')])
@@ -70,9 +70,9 @@ class DestinationTests(unittest.TestCase):
                 code,value=server.route('POST','/api/upload',dict(path=str(p),destination='NAS'))
                 self.assertEqual(code,202,value);self.assertEqual(enqueue.call_args.args[1],'upload')
                 for target in grus.TARGETS:
-                    code,value=server.route('POST','/api/upload',dict(path=str(p),destination=target))
-                    self.assertEqual(code,400);self.assertIn('导出',value['error'])
-                self.assertEqual(enqueue.call_count,1)
+                    code,value=server.route('POST','/api/upload',dict(path=str(p),destination=target,transferGrant='a'*32,gatewayRelay=True))
+                    self.assertEqual(code,202,value);self.assertEqual(enqueue.call_args.args[0]['payloadMode'],'archive')
+                self.assertEqual(enqueue.call_count,4)
 
     def test_remote_only_named_checkpoints_are_not_collapsed(self):
         copies=[dict(destination='/home/agilex/ckpts/task/'+name,bytes=1,updated=1) for name in ('best','last')]
@@ -87,7 +87,7 @@ class DestinationTests(unittest.TestCase):
             (p/'part1.safetensors').write_bytes(b'a');(p/'part2.safetensors').write_bytes(b'b')
             for target in grus.TARGETS:self.assertTrue(grus.capability(p,target)['allowed'])
             (p/'part2.safetensors').unlink()
-            for target in grus.TARGETS:self.assertFalse(grus.capability(p,target)['allowed'])
+            for target in grus.TARGETS:self.assertEqual(grus.capability(p,target)['payload'],'archive')
 
     def test_identity_includes_user_and_full_training_path(self):
         a=Path('/workspace/shared/run/checkpoint-10')

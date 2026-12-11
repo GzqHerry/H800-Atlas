@@ -49,7 +49,7 @@ Atlas 每五分钟采集一次 Slurm 节点状态。空闲窗口热图覆盖最�
 
 ## Checkpoint 目录与存储管理
 
-资源目录以训练任务和步数组织 checkpoint。同一步数在 H800、NAS、Grus、Tianji 和 AGX 上存在多个副本时，目录中合并为一个条目，详情页列出各物理位置。NAS 完整备份 checkpoint 目录或单文件权重，支持原生分布式和 Orbax 等格式。Grus、Tianji 和 AGX 接收通过检查的 Hugging Face 推理文件；各目标按钮始终可见，并说明格式或连接不可用的原因。远端上传由 node11 的共享传输服务执行，使用绑定 Linux UID 的授权及提交者打开的只读文件描述符，无需向用户分发服务端 SSH 凭据。各目标独立排队，新副本按账号和来源区分。操作记录提供目标路径和校验结果；清理 H800 本地权重前，系统要求先核验完整的 NAS 副本。
+资源目录以训练任务和步数组织 checkpoint。同一步数在 H800、NAS、Grus、Tianji 和 AGX 上存在多个副本时，目录中合并为一个条目，详情页列出各物理位置。NAS 完整备份 checkpoint 目录或单文件权重，支持原生分布式和 Orbax 等格式。Grus、Tianji 和 AGX 支持推理文件与原生训练 checkpoint 原样上传；上传无需格式转换，与特定推理程序的兼容性单独说明。各目标按钮始终可见，并说明格式或连接不可用的原因。当前远端上传仍需从 node11 登录发起，跨节点支持尚未开放。共享传输服务通过该用户已认证的 SSH 会话，以其 Linux 身份读取所选节点的文件，并流式写入目标，无需暂存整份权重或分发服务端 SSH 凭据；发布副本前核对源文件稳定性及目标文件哈希。各目标独立排队，新副本按账号和来源区分。操作记录提供目标路径和校验结果；清理 H800 本地权重前，系统要求先核验完整的 NAS 副本。
 
 ![按训练任务分组的 H800 权重存储占用矩形树图](docs/images/atlas-checkpoints.png)
 
@@ -143,7 +143,7 @@ The following panels share a single snapshot taken on 21 November 2026 at 13:03 
 
 ## Checkpoint catalog and storage
 
-The catalog groups checkpoints by training run and step. A step with replicas on H800, NAS, Grus, Tianji, and AGX appears once, with the physical locations available in its detail view. NAS supports full checkpoint backups. Grus, Tianji, and AGX receive validated Hugging Face inference artifacts. NAS archives retain complete directories or individual weight files, including native distributed and Orbax checkpoints. Destination controls remain visible and explain unsupported payloads or unavailable connections. Remote uploads use a shared node11 relay with UID-bound grants and read-only descriptors; users do not need the service account’s SSH credentials. Each target has an independent queue and source-bound namespace. Transfer records expose destination paths and verification results, and local cleanup requires a verified full NAS copy.
+The catalog groups checkpoints by training run and step. A step with replicas on H800, NAS, Grus, Tianji, and AGX appears once, with the physical locations available in its detail view. NAS supports full checkpoint backups. Grus, Tianji, and AGX accept both inference artifacts and unchanged native training checkpoints. Uploading does not require format conversion; compatibility with a particular inference runtime is a separate concern. NAS archives retain complete directories or individual weight files, including native distributed and Orbax checkpoints. Destination controls remain visible and explain unsupported payloads or unavailable connections. Remote uploads stream from the selected node through the user’s authenticated SSH session, using a shared transfer service; remote uploads currently require a node11 login, but users do not need the service account’s SSH credentials. Source files are read under the authenticated account. Transfers are hashed at source and verified again at the destination before publication. Each target has an independent queue and source-bound namespace. Transfer records expose destination paths and verification results, and local cleanup requires a verified full NAS copy.
 
 ![Treemap of H800 checkpoint storage grouped by training run](docs/images/atlas-checkpoints-en.png)
 

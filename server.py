@@ -642,7 +642,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs, agx_copie
     for copy in grus_copies:
         group = task_keys.get(copy.get('taskKey'))
         if group:
-            aliases[group].add(Path(copy['destination']).parent.name)
+            aliases[group].add(Path(copy.get('package',copy['destination'])).parent.name)
     for row in rows.values():
         known = aliases[row['group']]
         if known:
@@ -652,6 +652,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs, agx_copie
         root = Path({'grus':'/mnt/data0/arx_ckpts','tianji':'/WD/tianji/models','agx':'/home/agilex/ckpts'}[store])
         for copy in copies:
             dst = Path(copy['destination'])
+            package = Path(copy.get('package',str(dst)))
             step = discovery.step_of(dst)
             step_key = step if step is not None else dst.name
             row = by_source.get(copy.get('sourceKey'))
@@ -664,13 +665,13 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs, agx_copie
             if row:
                 group = row['group']
             if not group:
-                group = str(dst if dst.parent==root else dst.parent)
+                group = str(package if package.parent==root else package.parent)
             if row is None:
                 row = by_step.get((group,step_key))
             if row is None:
                 path = str(dst)
                 row = dict(path=path,group=group,name=dst.name,step=step,present=False,bytes=copy['bytes'],
-                           updated=copy['updated'],copies=[])
+                           updated=copy['updated'],copies=[],format=copy.get('format'),kind=copy.get('artifactKind'))
                 if names[dst.parent.name] and not copy.get('sourceKey') and not copy.get('taskKey'):
                     row['attribution']='unconfirmed'
                 by_step[group,step_key] = rows[path] = row
@@ -679,7 +680,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs, agx_copie
                 verified = True
                 if row['present']:
                     try:
-                        stamp = grus.source_stamp(grus.inference_files(Path(row['path']),include_ctime=True))
+                        stamp = grus.source_stamp(grus.payload_files(Path(row['path']),copy.get('payloadMode','inference'))[0])
                         verified = stamp==copy['sourceStamp'] or stamp in receipts[(copy['sourceKey'],copy['payload'],str(dst))]
                     except (OSError,ValueError,TypeError):
                         verified = False
@@ -691,7 +692,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs, agx_copie
                 row[store] = location
             row['updated'] = max(row['updated'],copy['updated'])
             if store=='grus' and group==task_keys.get(copy.get('taskKey')):
-                row['grusTask'] = dst.parent.name
+                row['grusTask'] = package.parent.name
 
 
 def archived_checkpoint_metrics(group):
@@ -758,7 +759,7 @@ def checkpoint_sources(tianji_inventory=None, remote_inventories=None, relay_ava
             status=inventories.get(target,{'unavailable':True})
             cap=grus.capability(path,target) if present else dict(allowed=False,reason='本地副本已清理')
             if cap['allowed'] and (not relay_available or status.get('unavailable') or status.get('writable') is False):
-                cap=dict(allowed=False,reason='请使用 node11 登录后上传' if not relay_available else target+' 连接不可用或目标目录无写入权限')
+                cap=dict(allowed=False,reason='当前远端上传请使用 node11 登录' if not relay_available else target+' 连接不可用或目标目录无写入权限')
             capabilities[target]=cap
         row['uploadCapabilities']=capabilities
     # An ambiguous mounted NAS directory must not count as a second training run.
@@ -847,12 +848,16 @@ def route(method, target, body):
         if destination in grus.TARGETS and not re.fullmatch('[0-9a-f]{32}',grant or ''):
             return 403,dict(error='请通过 Atlas 登录后提交远端上传')
         meta = dict(name=path.name,group=str(path.parent),path=str(path),resolved=str(source),kind='checkpoint',artifactKind='file' if source.is_file() else 'directory')
+        if destination in grus.TARGETS:
+            meta.update(payloadMode=capability['payload'],format=record.get('format'),gatewayRelay=bool(body.get('gatewayRelay')))
+            if capability['payload']=='archive' and not meta['gatewayRelay']:
+                return 409,dict(error='请通过当前 Atlas 网关提交原始格式上传')
         if action == 'upload-grus':
             task = body.get('grusTask') or grus.deployment_task(path)
             if not grus.valid_task(task):
                 return 400, dict(error='请指定明确的训练任务目录名，不能使用路径、公共目录名或 checkpoint 编号')
             meta['grusTask'] = task
-        return 202,nas.enqueue(meta,action,grant)
+        return 202,nas.enqueue(meta,action,grant,body.get('failedRelayJobs',()) if meta.get('gatewayRelay') else ())
     routes={'/api/job-command':lambda:lookup_command(q.get('id','')),'/api/nas':nas.catalog,'/api/uploads':nas.job_list,'/api/cluster':cluster,'/api/checkpoint-groups':lambda:checkpoint_index(H),'/api/checkpoints':lambda:checkpoint_detail(H,q.get('group',''),checkpoint_read_safe),'/api/size':lambda:measure(q),'/api/overview':overview,'/api/jobs':jobs,'/api/files':lambda:files(q),'/api/detail':lambda:detail(q.get('id',''),(q.get('metric'),q.get('axis')))}
     routes['/api/checkpoint-sources']=lambda:checkpoint_sources(body.get('tianjiInventory'),body.get('remoteInventories'),body.get('relayAvailable',False))
     routes['/api/checkpoint-discovery']=checkpoint_discovery_status

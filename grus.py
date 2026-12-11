@@ -37,20 +37,20 @@ def json_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def source_keys(path, user=None):
+def source_keys(path, user=None, node=None):
     # Scratch paths on different nodes identify different files.
-    node = os.uname().nodename if path.parts[1:2] == ('scratch',) else ''
+    node = (node or os.uname().nodename) if path.parts[1:2] == ('scratch',) else ''
     task = json_digest(['H800', user or Path.home().name, node, str(path.parent)])
     return task, json_digest([task, path.name])
 
 
-def deployment_task(path, user=None):
+def deployment_task(path, user=None, node=None):
     user = user or Path.home().name
     parent = path.parent
     while parent != parent.parent and (parent.name.casefold() in CONTAINERS | {'train'} or re.fullmatch(r'(?:checkpoint-|global_step_)?[0-9]+',parent.name)):
         parent = parent.parent
     title = re.sub(r'[^A-Za-z0-9_.-]', '-', parent.name)[:90].strip('-.') or 'training'
-    return user + '-' + title + '-' + source_keys(path, user)[0][:10]
+    return user + '-' + title + '-' + source_keys(path, user, node)[0][:10]
 
 
 TARGETS = ('Grus', 'Tianji', 'AGX')
@@ -61,11 +61,45 @@ def capability(path, target):
         raise ValueError('未知上传目标')
     try:
         files = inference_files(path)
-        return dict(allowed=True, bytes=sum(v[2] for v in files.values()), payload='huggingface')
+        return dict(allowed=True, bytes=sum(v[2] for v in files.values()), payload='inference',note='上传推理权重与配置文件')
     except PermissionError:
         return dict(allowed=False, reason='当前 H800 账号无权读取该推理文件')
-    except (OSError, ValueError, TypeError, KeyError) as error:
-        return dict(allowed=False, reason=target+' 需要完整的 Hugging Face 推理权重、分片索引和 config.json；请先由训练框架导出。'+str(error)[:100])
+    except (OSError, ValueError, TypeError, KeyError):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()) or not os.access(path,os.R_OK):
+            return dict(allowed=False,reason='源文件不存在或当前账号无读取权限')
+        return dict(allowed=True,payload='archive',note='原样上传完整训练 checkpoint；不转换格式，推理兼容性未验证')
+
+
+def archive_files(path, *, include_ctime=False):
+    """Inventory regular payload files without executing or deserializing tensors."""
+    if path.is_symlink() or not (path.is_file() or path.is_dir()):
+        raise ValueError('源 checkpoint 必须为普通文件或目录')
+    result={};directories=[]
+    def add(file,name):
+        st=file.lstat()
+        if not stat.S_ISREG(st.st_mode) or not os.access(file,os.R_OK):
+            raise PermissionError('无法完整读取 checkpoint 文件：'+name)
+        result[name]=(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)+((st.st_ctime_ns,) if include_ctime else ())
+    if path.is_file():add(path,path.name)
+    else:
+        def failed(error):raise error
+        for directory,dirs,files in os.walk(path,followlinks=False,onerror=failed):
+            dirs.sort();files.sort()
+            for name in dirs:
+                p=Path(directory)/name
+                if p.is_symlink():raise ValueError('checkpoint 含链接目录，请选择完整的原始目录')
+                directories.append(p.relative_to(path).as_posix())
+            for name in files:
+                p=Path(directory)/name
+                add(p,p.relative_to(path).as_posix())
+    if not result:raise ValueError('checkpoint 没有可传输的文件')
+    return result,directories
+
+
+def payload_files(path, mode, *, include_ctime=True):
+    if mode=='inference':return inference_files(path,include_ctime=include_ctime),[]
+    if mode=='archive':return archive_files(path,include_ctime=include_ctime)
+    raise ValueError('未知传输内容类型')
 
 
 def source_stamp(inventory):

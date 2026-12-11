@@ -721,7 +721,7 @@ function transferPanel(){
   const group=t.meta?.group||t.source.slice(0,t.source.lastIndexOf('/'));
   const name=t.meta?.name||t.source.split('/').pop();
   const waiting=transferWaiting(t),done=t.state==='完成',failed=t.state==='失败';
-  const operation=t.action==='remove'?'本地清理 · NAS 队列':'H800 → '+uploadTarget(t);
+  const operation=t.action==='remove'?'本地清理 · NAS 队列':'H800 → '+uploadTarget(t)+(t.meta?.payloadMode==='archive'?' · 原始 checkpoint':'');
   const age=Math.max(0,Math.floor(Date.now()/1000-t.started));
   const elapsed=age>=3600?Math.floor(age/3600)+' 小时 '+Math.floor(age%3600/60)+' 分钟':Math.floor(age/60)+' 分钟';
   const state=waiting?'排队中':done?'已完成':t.state;
@@ -973,10 +973,10 @@ function checkpointLocations(c){
   const grusAttrs=dest==='Grus'?'data-grus-task="'+attr(c.grusTask||'')+'" ':'';
   const attributes=grusAttrs+'data-destination="'+dest+'" data-stored-path="'+attr(path)+'"'+(stored?' data-stored':'')+
    (copy?.previouslyVerified?' data-prior-check':'')+(copy&&!stored?' data-unverified':'')+(allowed?'':' data-readonly')+' disabled';
-  const hint=dest==='NAS'?(stored?'完整副本已校验':'完整 checkpoint 副本'):'推理权重、配置和 tokenizer';
+  const hint=dest==='NAS'?(stored?'完整副本已校验':'完整 checkpoint 副本'):(cap?.note||'上传权重文件');
   const others=(dest==='NAS'?c.copies:c[dest.toLowerCase()+'Copies']||[]).filter(x=>x.destination!==path);
   targets+='<span class="ck-target">'+button('upload',c.path,'上传到 '+dest,'ck-destination',attributes+' title="'+attr(allowed?hint:reason)+'"')+checkpointCopyIcon(dest,path||(dest==='NAS'?job?.destination:''))+
-   (!allowed&&!stored&&!job?'<small class="ck-unavailable" title="'+attr(reason)+'">'+esc(reason.includes('训练框架导出')?'需先导出推理格式':reason)+'</small>':'')+(copy?'<small>'+fmt(copy.bytes)+'</small>':'')+others.map(x=>checkpointCopyIcon(dest,x.destination)+'<small>'+fmt(x.bytes)+'</small>').join('')+'</span>';
+   (!allowed&&!stored&&!job?'<small class="ck-unavailable" title="'+attr(reason)+'">'+esc(reason)+'</small>':cap?.payload==='archive'||copy?.payloadMode==='archive'?'<small title="原样复制训练文件，不做格式转换；推理兼容性未验证">原始训练格式</small>':'')+(copy?'<small>'+fmt(copy.bytes)+'</small>':'')+others.map(x=>checkpointCopyIcon(dest,x.destination)+'<small>'+fmt(x.bytes)+'</small>').join('')+'</span>';
  }
  return '<div class="ck-toolbar">'+(localTools?'<div class="ck-band"><small>本地</small>'+localTools+'</div>':'')+
   (targets?'<div class="ck-band ck-actions"><small>远端</small>'+targets+'</div>':'')+'</div>'+
@@ -992,7 +992,7 @@ function sourceGroups(items){
   if(row.grus)g.grus++;
   if(row.tianji)g.tianji++;
   if(row.agx)g.agx++;
-  if(ckStore!=='all'&&row.displayPath)g.copyPath=row.displayPath.slice(0,row.displayPath.lastIndexOf('/'));
+  if(ckStore!=='all'&&row.displayPath)g.copyPath=row.displayGroupPath||row.displayPath.slice(0,row.displayPath.lastIndexOf('/'));
   g.updated=Math.max(g.updated,row.updated);
  }
  return [...grouped.values()].sort((a,b)=>b.updated-a.updated||a.path.localeCompare(b.path));
@@ -1035,7 +1035,7 @@ async function resourceView(){
   const sources={H800:c.localStore!=='NAS'?local:replicas.find(r=>r.store==='H800'),NAS:nas||(c.localStore==='NAS'?local:null)||replicas.find(r=>r.store==='NAS'),Grus:c.grus,Tianji:c.tianji,AGX:c.agx};
   for(const key of ['H800','NAS'])if(sources[key]&&!sources[key].destination)sources[key]={...sources[key],destination:sources[key].path,updated:c.updated};
   const copy=ckStore==='all'?(local||nas||c.grus||c.tianji||c.agx):sources[ckStore];
-  return copy?[{...c,localBytes:local?.bytes,displayPath:copy.destination,bytes:copy.bytes,updated:ckStore==='all'?c.updated:copy.updated}]:[];
+  return copy?[{...c,localBytes:local?.bytes,displayPath:copy.destination,displayGroupPath:copy.package?.slice(0,copy.package.lastIndexOf('/')),bytes:copy.bytes,updated:ckStore==='all'?c.updated:copy.updated}]:[];
  });
  const groups=sourceGroups(items);
  if(chosen){

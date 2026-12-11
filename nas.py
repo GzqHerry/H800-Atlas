@@ -207,14 +207,17 @@ def job_list():
             job.update(state='失败',error='操作进程已退出，请重试以复核目标文件。')
     return sorted(rows.values(),key=lambda j:-j['started'])
 
-def enqueue(checkpoint, action='upload', job_id=None):
+def enqueue(checkpoint, action='upload', job_id=None, failed_relays=()):
     JOBS.mkdir(mode=0o700,parents=True,exist_ok=True)
     with (JOBS/'submit.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         for j in job_list():
+            if j['id'] in failed_relays and j.get('meta',{}).get('gatewayRelay') and j.get('state')!='完成':
+                j.update(state='失败',error='传输连接中断，可重新提交');write_job(j)
             same_source=j.get('meta',{}).get('resolved',j['source'])==checkpoint.get('resolved',checkpoint['path'])
+            if Path(checkpoint['path']).parts[1:2]==('scratch',) and j.get('host')!=os.uname().nodename.lower():same_source=False
             if not same_source or j['state'] in ('完成','失败'):continue
-            if j.get('host','h800-node11')==os.uname().nodename.lower():
+            if not j.get('meta',{}).get('gatewayRelay') and j.get('host','h800-node11')==os.uname().nodename.lower():
                 try:os.kill(j.get('pid',0) or -99999999,0)
                 except ProcessLookupError:
                     j.update(state='失败',error='上传进程已退出，可重新上传');write_job(j)
@@ -227,6 +230,9 @@ def enqueue(checkpoint, action='upload', job_id=None):
             if 'remove' in (action,previous):
                 raise ValueError('该 checkpoint 已有上传或清理任务，请完成后再清理或上传')
         job=dict(id=job_id or uuid.uuid4().hex,host=os.uname().nodename.lower(),source=checkpoint['path'],meta=checkpoint,action=action,started=int(time.time()),state='等待复核' if action=='remove' else '待传输',percent=0)
+        if checkpoint.get('gatewayRelay'):
+            write_job(job)
+            return job
         # Worker takes this same lock before reading the submitted record.
         child=subprocess.Popen([sys.executable,__file__,job['id']],start_new_session=True,
                                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

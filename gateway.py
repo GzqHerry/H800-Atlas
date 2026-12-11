@@ -25,6 +25,7 @@ from cpu_usage import live_cpu_sample
 import storage_usage
 import tianji
 import grus
+import transfer_relay
 from concurrent.futures import ThreadPoolExecutor
 
 remote_inventory_cache = {}
@@ -240,6 +241,10 @@ class Worker:
     def close(self):
         with self.lock:
             self.stop_child()
+            if transfer_relay.active(self.directory):
+                # Revoke the browser session now; retain its SSH channel until uploads finish.
+                (self.directory/'session.json').unlink(missing_ok=True)
+                return
             subprocess.run([*self.base[:-1], '-O', 'exit', self.base[-1]],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             shutil.rmtree(self.directory, ignore_errors=True)
@@ -419,24 +424,29 @@ class Handler(BaseHTTPRequestHandler):
             body={'outcomes':{p.stem:json.loads(p.read_bytes()) for p in (PROFILES/'outcomes').glob('*.json')}}
         if self.command=='GET' and path=='/api/checkpoint-sources':
             body = {'remoteInventories': transfer_inventories(), 'relayAvailable': worker.node==DEFAULT_NODE}
-        grant=None
+        grant_id=None
         if self.command=='POST' and path=='/api/upload' and body.get('destination') in grus.TARGETS:
             if worker.node!=DEFAULT_NODE:
-                return self.reply(409,{'error':'远端上传服务位于 node11，请选择 node11 登录后提交'})
-            grant=tianji.authorize(worker.user,body.get('path'),body['destination'],body.get('grusTask') if body['destination']=='Grus' else None)
-            body['transferGrant']=grant.name
+                return self.reply(409,{'error':'当前远端上传请使用 node11 登录；跨节点支持尚未开放'})
+            grant_id=secrets.token_hex(16)
+            body.update(transferGrant=grant_id,gatewayRelay=True,failedRelayJobs=transfer_relay.failed_jobs(worker.user))
         try:
             code,data=worker.call(self.command,self.path,body)
-            if grant and (code!=202 or data.get('id')!=grant.name):
-                grant.unlink(missing_ok=True)
+            if grant_id and code==202 and data.get('id')==grant_id:
+                transfer_relay.launch(worker,data,published.directory)
         except (OSError,subprocess.SubprocessError):
-            if grant:grant.unlink(missing_ok=True)
             if subprocess.run([*worker.base[:-1],'-O','check',worker.base[-1]],capture_output=True,timeout=3).returncode==0:
                 return self.reply(503,{'error':'H800 暂时未响应，登录仍然有效，请重试'})
             with guard:removed=sessions.pop(token,None)
             if removed:removed.close()
             return self.reply(401,{'error':'SSH 会话已断开，请重新登录'},cookie='')
         if type(code) is not int or not 200<=code<=599:raise ValueError()
+        if code==200 and path=='/api/uploads':
+            for job in data:
+                if job.get('state') in ('完成','失败') or not job.get('meta',{}).get('gatewayRelay'):continue
+                record=transfer_relay.status(job.get('id'),worker.user)
+                if record and record.get('state')=='failed':
+                    job.update(state='失败',error=record.get('error') or '上传连接中断，请重试')
         if code==200 and path=='/api/assets':data.update(shared_catalog())
         if code==200 and path=='/api/jobs':
             remember_outcomes(worker.user,{j['id']:j.get('trainingPhase') for j in data if 'trainingPhase' in j})
