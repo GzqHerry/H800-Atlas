@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -19,20 +18,26 @@ HOME = Path.home()
 SCRATCH = Path('/scratch') / HOME.name
 LEGACY_JOBS = SCRATCH / 'h800-atlas-uploads'
 JOBS = HOME / '.local/share/h800-atlas/uploads'
-# Each SSH user supplies their own NAS key and known_hosts.
-NAS_ROOT = '/mnt/orion/data/public/' + ('gzq' if HOME.name=='gzqherry' else 'users/'+HOME.name)
+# Shared mount; all operations retain the authenticated H800 user's filesystem identity.
+NAS_ROOT = '/nfs/datasets'
+
 def enabled():
-    return (HOME/'.ssh/id_ed25519').is_file() and (SCRATCH/'nas-archive-20261112/known_hosts').is_file()
+    return Path(NAS_ROOT).is_mount() and os.access(NAS_ROOT, os.R_OK | os.X_OK)
+
+def unavailable_note():
+    return 'NAS /nfs/datasets 未挂载或当前账号无读取权限'
+
+def destination_path(value):
+    path = Path(value)
+    root = Path(NAS_ROOT)
+    if not enabled() or not path.is_absolute() or root not in path.parents or path.resolve() != path:
+        raise ValueError('NAS 目标路径不可用或已改变')
+    return str(path)
 
 def catalog():
-    if not enabled():return dict(datasets=[],enabled=False,note='此账号尚未配置 NAS 密钥和主机指纹')
+    if not enabled():return dict(datasets=[],enabled=False,root=NAS_ROOT,note=unavailable_note())
     return dict(remote('list'),enabled=True)
 
-HOST = 'public@172.30.80.1'
-SSH = ['ssh','-o','BatchMode=yes','-o','ConnectTimeout=6','-o','ServerAliveInterval=20',
-       '-o','ServerAliveCountMax=3','-o','StrictHostKeyChecking=yes','-o',
-       'UserKnownHostsFile='+str(SCRATCH/'nas-archive-20261112/known_hosts'),'-i',str(HOME/'.ssh/id_ed25519')]
-# The same key and host fingerprint are used by the existing NAS archive.
 REMOTE = """
 import json, os, re, shutil, sys, time
 from pathlib import Path
@@ -56,7 +61,9 @@ if q['action'] in ('checkpoints','checkpoint-metrics'):
         # An in-progress archive can create the full directory tree before copying files.
         if not metrics and not any(files for _,_,files in os.walk(p,followlinks=False)):return
         rows.append(dict(source=str(src),destination=str(p),bytes=size,verified=bool(verified),updated=int(p.stat().st_mtime)))
-    for manifest in (root/'checkpoints').glob('*/*/*/.atlas-checkpoint.json'):
+    # Per-user archive directories prevent collisions without binding the shared root to one user.
+    archives=[root/'checkpoints', *root.glob('atlas-checkpoints-*')]
+    for manifest in (m for archive in archives for m in archive.glob('*/*/*/.atlas-checkpoint.json')):
         if manifest.parent.name.startswith('.') or not re.fullmatch('[a-f0-9]{24}',manifest.parent.name):continue
         data=receipt(manifest)
         if data.get('kind')=='checkpoint':
@@ -115,9 +122,14 @@ elif q['action']=='list':
         rows.append(dict(v,path=str(p),location='NAS',updated=int(p.stat().st_mtime)))
     errors=[]
     def error(e):errors.append(e.filename)
+    deadline=time.monotonic()+12
+    visited=0
     for directory,dirs,files in os.walk(root,followlinks=False,onerror=error):
+        visited+=1
+        if time.monotonic()>deadline or visited>6000:
+            errors.append('discovery limit');break
         p=Path(directory)
-        if p==root and 'checkpoints' in dirs:dirs.remove('checkpoints')
+        if p==root:dirs[:]=[n for n in dirs if n!='checkpoints' and not n.startswith('atlas-checkpoints-')]
         if '.atlas-dataset.json' in files and (p/'data').is_dir():
             v=json.loads((p/'.atlas-dataset.json').read_text())
             add(p/'data',**{k:v.get(k) for k in ('name','robot','kind','episodes','frames','jobId','bytes','source')})
@@ -130,14 +142,17 @@ elif q['action']=='list':
         else:
             dirs[:]=[n for n in dirs if not n.startswith(('.','checkpoint-','global_step')) and n not in ('videos','images','optimizer_0')]
     usage=shutil.disk_usage(root)
+    note='NAS 目录较多，当前展示已发现的数据集，部分目录尚未扫描' if 'discovery limit' in errors else '部分 NAS 目录不可读' if errors else ''
     print(json.dumps(dict(datasets=sorted(rows,key=lambda x:-x['updated']),root=str(root),
-          total=usage.total,free=usage.free,partial=bool(errors),stamp=int(time.time()))))
+          total=usage.total,free=usage.free,partial=bool(errors),note=note,stamp=int(time.time()))))
 else:
     key=q['key']; version=q['version']
     assert re.fullmatch(r'[A-Za-z0-9_.-]+-[a-f0-9]{12}',key) and re.fullmatch(r'[a-f0-9]{24}',version)
     checkpoint=q['checkpoint']
     if not re.fullmatch(r'(?:checkpoint-|global_step_)?[0-9]+',checkpoint):raise ValueError('Invalid checkpoint')
-    parent=root/'checkpoints'/key/checkpoint
+    owner=q['user']
+    assert re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}',owner)
+    parent=root/('atlas-checkpoints-'+owner)/key/checkpoint
     final=parent/version
     stage=parent/('.partial-'+version)
     assert root.resolve()==root and parent.resolve()==parent and stage.resolve()==stage and final.resolve()==final
@@ -152,12 +167,13 @@ else:
 """
 
 def remote(action, **params):
+    if not enabled():raise OSError(unavailable_note())
     script=REMOTE
     if action=='checkpoints' and params.get('identities'):
         script=Path(__file__).with_name('task_metadata.py').read_text()+'\n'+script
     if action=='checkpoint-metrics':
         script=Path(__file__).with_name('checkpoint_state.py').read_text()+'\n'+script
-    r=subprocess.run(SSH+[HOST,'python3 -c '+shlex.quote(script)],input=json.dumps(dict(action=action,root=NAS_ROOT,**params)),
+    r=subprocess.run([sys.executable,'-E','-s','-B','-c',script],input=json.dumps(dict(action=action,root=NAS_ROOT,user=HOME.name,**params)),
                      capture_output=True,text=True,timeout=45,check=True)
     return json.loads(r.stdout)
 
@@ -277,7 +293,7 @@ def remove_verified_copy(path, job, update):
     for copy in sorted(candidates,key=lambda c:-c['updated']):
         destination=copy['destination']
         cmd=['rsync','-rl','--protect-args','--checksum','--dry-run','--delete',
-             '-ii','--outbuf=L','--out-format=%i|%l','-e',shlex.join(SSH),str(path)+'/',HOST+':'+destination+'/']
+             '-ii','--outbuf=L','--out-format=%i|%l',str(path)+'/',destination_path(destination)+'/']
         if compare_cleanup_copy(cmd,size,update):break
     else:raise ValueError('NAS 与本地内容不同，已保留本地副本')
     if source_signature(path,cleanup=True)[0]!=signature or not os.path.samestat(before,path.stat()):
@@ -348,8 +364,8 @@ def worker(jid):
             args=dict(key=key,version=version,checkpoint=job['meta']['name'])
             target=remote('prepare',**args)
             job['destination']=target['final']
-            base=['rsync','-rlt','--links','--protect-args','-e',shlex.join(SSH)]
-            def endpoints(where):return [str(path)+'/',HOST+':'+where+'/']
+            base=['rsync','-rlt','--links','--protect-args']
+            def endpoints(where):return [str(path)+'/',destination_path(where)+'/']
             if not target['done']:
                 update('传输中',bytes=size)
                 cmd=base+['--partial','--info=progress2','--outbuf=L']+endpoints(target['stage'])

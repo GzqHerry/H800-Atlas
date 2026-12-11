@@ -57,7 +57,7 @@ The catalog groups checkpoints by training run and step. A step with replicas on
 
 ## Architecture and access
 
-The browser connects to a gateway that authenticates the user over SSH on the selected H800 node. A worker running under that Linux account reads Slurm records, logs, and files within the configured roots. Cluster-wide views reflect the scheduler data visible to the account. The storage ranking reads shared-volume measurements for `/home`, `/workspace`, and `/data` from the storage API on node11. The `/scratch` ranking covers that node’s local disk.
+The browser connects to a gateway that authenticates the user over SSH on the selected H800 node. A worker running under that Linux account reads Slurm records, logs, and files within the configured roots. Cluster-wide views reflect the scheduler data visible to the account. The storage ranking reads shared-volume measurements for `/home`, `/workspace`, and `/data` from the storage API on node11. NAS is the shared `/nfs/datasets` mount, accessed using the authenticated Linux account without separate SSH credentials. Its ranking measures account-named directories. Capacity cards read `/data` itself and show NAS separately; personal-directory symlinks do not change the volume being measured.
 
 The repository is public. The deployed workspace requires access to the team network or VPN and an authorized H800 account. An SSH tunnel is available when the node is reachable directly. [Workspace sign-in](https://atlas.int.mintibot.com/login) · [Tunnel client](client/)
 
@@ -126,7 +126,7 @@ Atlas 每五分钟采集一次 Slurm 节点状态。空闲窗口热图覆盖最�
 
 ## 系统架构与访问
 
-浏览器通过网关连接所选 H800 节点的 SSH 服务完成身份认证。工作进程以该 Linux 账号的身份读取 Slurm 记录、日志和配置范围内的文件。集群视图展示当前账号可见的调度数据。存储用量排行通过 node11 的存储接口获取 `/home`、`/workspace` 和 `/data` 的目录用量，`/scratch` 的统计范围为该节点的本地盘。
+浏览器通过网关连接所选 H800 节点的 SSH 服务完成身份认证。工作进程以该 Linux 账号的身份读取 Slurm 记录、日志和配置范围内的文件。集群视图展示当前账号可见的调度数据。存储用量排行通过 node11 的存储接口获取 `/home`、`/workspace` 和 `/data` 的目录用量，NAS 统一使用共享挂载点 `/nfs/datasets`，按登录账号的 Linux 权限访问，不再依赖额外的 SSH 密钥；NAS 排行统计与账号同名的目录。容量卡片直接读取 `/data` 原卷，并单独展示 NAS，不随个人目录的软链接改变统计目标。
 
 源码仓库公开。访问已部署的工作台需要接入团队内网或 VPN，并使用获授权的 H800 账号。可直接通过 SSH 访问节点的用户也可使用隧道客户端。[工作台登录入口](https://atlas.int.mintibot.com/login) · [SSH 隧道客户端](client/)
 

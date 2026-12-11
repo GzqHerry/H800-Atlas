@@ -2,7 +2,7 @@ const storageView={mount:'home',index:0,motion:'',cache:new Map(),pending:new Se
 const storageStates={pending:'统计中',absent:'未建个人目录',permission:'无权限',timeout:'查询超时',unsupported:'暂不支持统计',error:'统计失败',partial:'统计不完整',unavailable:'暂不可用',unmeasured:'尚无读数',stale:'读数已过期'};
 function storageCard(){
  const {mount,cache,errors}=storageView,data=cache.get(mount);
- const tabs=['home','workspace','data','scratch'].map(m=>control('storagemount',m,'/'+m,m===mount)).join('');
+ const tabs=['home','workspace','data','nas'].map(m=>control('storagemount',m,m==='nas'?'NAS':'/'+m,m===mount)).join('');
  const hint=data?.stamp?'最近采样 '+chartTime(data.stamp):data?.error||errors.has(mount)?'暂未取得用量':'正在读取 /'+mount+' 用量…';
  const header='<div class="studio-heading"><div class="storage-heading">'+rankIcon('storage')+'<div><h2>存储用量排行</h2><small>'+hint+(data?.node?' · '+esc(data.node):'')+(data?.refreshing?' · 正在更新':'')+'</small></div></div><div class="studio-switch" role="group" aria-label="存储盘">'+tabs+'</div></div>';
  if(!data)return header+chartEmpty(errors.has(mount)?'暂时无法连接统计服务，稍后自动重试。':'正在读取用户目录用量…');
@@ -18,7 +18,7 @@ function storageCard(){
   return '<li class="storage-row'+(row.user===overview.user?' storage-mine':'')+'" data-rank-user="'+attr(row.user)+'"><span class="storage-rank">'+(measured?storageView.index*limit+i+1:'—')+'</span><div class="storage-person">'+personLabel(row.user)+(row.user===overview.user?'<small>我</small>':'')+'</div><button class="storage-bar'+(!measured?' unmeasured':'')+'" data-storageuser="'+attr(row.user)+'" aria-label="'+attr('查看 '+row.user+' 的存储分类')+'"><i style="width:'+percent+'%"></i></button><div class="storage-value">'+button('storageuser',row.user,(measured?fmt(row.bytes):'—')+' <span aria-hidden="true">›</span>','storage-open','aria-label="'+attr('查看 '+row.user+' 的存储分类')+'"')+'<small title="'+attr(meta)+'">'+esc(meta||'等待统计')+'</small></div></li>';
  }).join('');
  const note=rows.some(row=>row.quota>0)?'有容量配额的目录按个人配额显示进度，其余目录按本盘排行第一名的用量显示。':'进度条按本盘排行第一名的用量显示。';
- const coverage=mount==='scratch'?'仅统计 '+esc(data.node||'当前服务节点')+' 的本地个人目录，每 15 分钟更新。':'来源为 storage-api，每分钟检查更新。仅汇总与集群账号同名的个人目录。';
+ const coverage=mount==='nas'?'来源为 /nfs/datasets，按账号同名目录统计逻辑大小，每 15 分钟更新；无权限或超时会单独标示。':'来源为 storage-api，每分钟检查更新。仅汇总与集群账号同名的个人目录。';
  const empty=data.refreshing?'正在发现用户目录…':data.error?'等待读取目录用量':'暂无可识别的用户目录';
  return header+'<div class="storage-layout" data-mount="'+mount+'"><div class="storage-summary"><small>已统计目录用量</small><strong>'+(known.length?fmt(total):'—')+'</strong><span>'+known.length+' 位已有数据 · '+unavailable.length+' 位待确认</span><p>'+note+'</p></div><div class="storage-ranking"><ol class="storage-list" aria-label="/'+mount+' 用户存储排行">'+items+'</ol>'+(!rows.length?chartEmpty(empty):'')+pageControls('storagepage',storageView.index,rows.length,limit)+'</div></div>'+(data.error||errors.has(mount)?'<p class="feedback">'+esc(data.error||'更新暂时失败，将自动重试')+'</p>':'')+'<p class="usage-note">'+coverage+'</p>';
 }
@@ -63,7 +63,7 @@ function paintStorageDetail(motion=''){
  const hint=!data?'正在读取…':data.refreshing?'正在识别目录，结果逐步显示':data.partial?'部分目录未能完成统计 · '+chartTime(data.stamp): '采集于 '+chartTime(data.stamp);
  const focus=document.activeElement;
  const key=storageDialog.contains(focus)?Object.entries(focus.dataset).find(([k])=>k.startsWith('storage')):null;
- const html='<div class="storage-dialog-heading"><div><small>/'+esc(view.mount)+(view.mount==='scratch'?' · '+esc(storageView.cache.get('scratch')?.node||'node11'):'')+'</small><h2 id="storageDetailTitle">'+esc(view.user)+' 的存储</h2></div>'+button('storageclose','1','×','storage-dialog-close','aria-label="关闭存储明细"')+'</div><div class="storage-detail-summary"><strong>'+fmt(sum)+'</strong><span>已识别用量</span><small role="status">'+hint+'</small></div><div class="storage-segments" aria-hidden="true">'+segments+'</div><div class="storage-categories" role="group" aria-label="文件分类">'+tabs+'</div><div class="storage-files">'+(rows||chartEmpty(data?.refreshing?'正在扫描可访问的目录…':'此分类暂无可显示的项目'))+'</div>'+pageControls('storagedetailpage',view.index,selected.length,count)+'<p class="usage-note">按文件特征与目录名称识别，最多检查 4 层目录。未识别内容归入其他／未分类，受限目录保留状态。分类合计可能小于目录总用量。</p>';
+ const html='<div class="storage-dialog-heading"><div><small>'+(view.mount==='nas'?'NAS · /nfs/datasets':'/'+esc(view.mount))+'</small><h2 id="storageDetailTitle">'+esc(view.user)+' 的存储</h2></div>'+button('storageclose','1','×','storage-dialog-close','aria-label="关闭存储明细"')+'</div><div class="storage-detail-summary"><strong>'+fmt(sum)+'</strong><span>已识别用量</span><small role="status">'+hint+'</small></div><div class="storage-segments" aria-hidden="true">'+segments+'</div><div class="storage-categories" role="group" aria-label="文件分类">'+tabs+'</div><div class="storage-files">'+(rows||chartEmpty(data?.refreshing?'正在扫描可访问的目录…':'此分类暂无可显示的项目'))+'</div>'+pageControls('storagedetailpage',view.index,selected.length,count)+'<p class="usage-note">按文件特征与目录名称识别，最多检查 4 层目录。未识别内容归入其他／未分类，受限目录保留状态。分类合计可能小于目录总用量。</p>';
  updateRanking(storageDialog,html,motion);
  if(key)storageDialog.querySelector('[data-'+key[0]+'="'+key[1]+'"]')?.focus({preventScroll:true});
 }

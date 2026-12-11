@@ -173,9 +173,9 @@ function dashboardOverview(){
  const volumes=overview.mounts.map(m=>{
   const personal=m.name==='home';
   const percent=m.free!=null&&m.total>0&&(!personal||m.scope==='personal')?Math.min(100,Math.max(0,m.free/m.total*100)):null;
-  return '<div class="volume"><code>/'+esc(m.name)+'</code><strong>'+(percent===null?'待统计':fmt(m.free))+'</strong><div class="track"><div class="fill '+(percent!==null&&percent<7?'hot':'')+'" style="width:'+(percent??0)+'%"></div></div><small>'+((percent===null?'':'剩余 '+Number(percent.toFixed(1))+'% · ')+(personal?'个人配额 30 GiB':'共享卷 '+fmt(m.total)))+'</small></div>';
+  return '<div class="volume"><code title="'+attr(m.path||'/'+m.name)+'">'+esc(m.label||'/'+m.name)+'</code><strong>'+(percent===null?'待统计':fmt(m.free))+'</strong><div class="track"><div class="fill '+(percent!==null&&percent<7?'hot':'')+'" style="width:'+(percent??0)+'%"></div></div><small>'+((percent===null?'':'剩余 '+Number(percent.toFixed(1))+'% · ')+(personal?'个人配额 30 GiB':(m.name==='nas'?'/nfs/datasets · ':'')+'共享卷 '+fmt(m.total)))+'</small></div>';
  }).join('');
- return '<div class="summary" aria-label="我的作业与权重">'+cards+'</div><section class="surface volume-panel"><div class="line"><h2>存储余量</h2><small>个人配额与共享卷余量</small></div><div class="volume-grid">'+(volumes||chartEmpty('暂未读取到存储卷容量'))+'</div></section>';
+ return '<div class="summary" aria-label="我的作业与权重">'+cards+'</div><section class="surface volume-panel"><div class="line"><h2>存储余量</h2><small>个人配额与共享卷余量 · '+(overview.stamp?'采样于 '+chartTime(overview.stamp):'等待采样')+'</small></div><div class="volume-grid">'+(volumes||chartEmpty('暂未读取到存储卷容量'))+'</div></section>';
 }
 
 // Keep controls and user rows alive while their contents change.

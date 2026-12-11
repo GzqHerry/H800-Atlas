@@ -15,7 +15,7 @@ from insights import DATASET_ROOTS
 from monitor import CK_NAME, lookup_command, cluster, checkpoint_index, checkpoint_detail, checkpoint_groups, number, read_state, scan_checkpoints
 H=Path.home(); W=Path('/workspace')/H.name; D=Path('/data')/H.name; S=Path('/scratch')/H.name
 ROOTS=[H,W,D,S,Path('/data/share/bodypipeline/runtime-'+H.name)]; SITE=Path(__file__).parent
-MOUNTS={'home':H,'workspace':W,'data':D,'scratch':S}
+MOUNTS={'home':H,'workspace':Path('/workspace'),'data':Path('/data'),'nas':Path(nas.NAS_ROOT)}
 def safe(value):
     p=Path(value).resolve(strict=True)
     if not any(p==r or r in p.parents for r in ROOTS): raise PermissionError('超出个人目录范围')
@@ -566,8 +566,13 @@ def overview():
         if k == 'home':
             mounts.append(home_capacity())
             continue
-        if p.is_dir():
-            u=shutil.disk_usage(p);mounts.append(dict(name=k,used=u.used,total=u.total,free=u.free))
+        label='NAS' if k=='nas' else '/'+k
+        try:
+            if not p.is_mount():raise OSError('存储卷未挂载')
+            u=shutil.disk_usage(p)
+            mounts.append(dict(name=k,label=label,path=str(p),used=u.used,total=u.total,free=u.free))
+        except OSError:
+            mounts.append(dict(name=k,label=label,path=str(p),used=None,total=None,free=None,note='未挂载或无法读取'))
     return dict(mounts=mounts,stamp=int(time.time()),user=H.name,home=str(H),checkpointUploadEnabled=nas.enabled(),roots=[str(p) for p in ROOTS if p.is_dir()],host=os.uname().nodename,zone=time.strftime('%Z'))
 def training_group(path):
     parent = path.parent
@@ -686,7 +691,7 @@ def archived_checkpoint_metrics(group):
             present=[e.name for e in entries if CK_NAME.fullmatch(e.name)]
     except FileNotFoundError:
         present=[]
-    if not nas.enabled():raise OSError('NAS 未配置')
+    if not nas.enabled():raise OSError(nas.unavailable_note())
     return nas.remote('checkpoint-metrics',group=str(parent),exclude=present)
 
 
@@ -700,7 +705,7 @@ def checkpoint_sources(tianji_inventory=None):
     note=''
     try:
         if nas.enabled():copies=nas.remote('checkpoints',identities=True)
-        else:copies=[];note='此账号尚未配置 NAS'
+        else:copies=[];note=nas.unavailable_note()
     except (OSError,ValueError,subprocess.SubprocessError):
         copies=[];note='NAS 暂时无法读取'
     for c in copies:
@@ -765,7 +770,7 @@ def route(method, target, body):
     if method=='POST' and u.path in ('/api/upload','/api/remove-local'):
         destination=body.get('destination','NAS') if u.path=='/api/upload' else 'NAS'
         if destination not in ('NAS','Grus','Tianji'):return 400,{'error':'未知的上传目标'}
-        if destination=='NAS' and not nas.enabled(): raise PermissionError('此账号尚未配置 NAS')
+        if destination=='NAS' and not nas.enabled(): raise PermissionError(nas.unavailable_note())
         path=Path(body.get('path',''))
         if path.name not in checkpoint_groups(H).get(path.parent,{}):
             return 400,{'error':'请选择已登记的 H800 checkpoint'}

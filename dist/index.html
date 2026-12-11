@@ -326,7 +326,7 @@ function displayTime(t){return new Date(t*1000).toLocaleString('zh-CN',{hour12:f
 function mountList(){return overview.mounts.map(m=>{
  const personal=m.name==='home', valid=m.free!=null&&m.total>0&&(!personal||m.scope==='personal');
  const percent=valid?Math.min(100,Math.max(0,100*m.free/m.total)):0;
- return '<div class="mount"><div><code>/'+esc(m.name)+'</code>'+(personal?'<small style="display:block">个人配额 30 GiB</small>':'')+'</div><div class="track"><div class="fill '+(valid&&percent<7?'hot':'')+'" style="width:'+percent+'%"></div></div><b class="mono">'+(valid?fmt(m.free):'待统计')+'</b></div>';
+ return '<div class="mount"><div><code title="'+attr(m.path||'/'+m.name)+'">'+esc(m.label||'/'+m.name)+'</code>'+(personal?'<small style="display:block">个人配额 30 GiB</small>':m.name==='nas'?'<small style="display:block">/nfs/datasets</small>':'')+'</div><div class="track"><div class="fill '+(valid&&percent<7?'hot':'')+'" style="width:'+percent+'%"></div></div><b class="mono">'+(valid?fmt(m.free):'待统计')+'</b></div>';
 }).join('')}
 const axisNames={step:'Step',epoch:'Epoch',sample:'采样序号'};
 function metricNumber(value){

@@ -15,7 +15,9 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-MOUNTS = ('home', 'workspace', 'data', 'scratch')
+MOUNTS = ('home', 'workspace', 'data', 'nas')
+def mount_root(mount):
+    return Path('/nfs/datasets') if mount == 'nas' else Path('/') / mount
 TTL = 900
 STORAGE_API = os.environ.get('ATLAS_STORAGE_API_URL', 'http://127.0.0.1:8919').rstrip('/')
 API_INTERVAL = 60
@@ -23,11 +25,12 @@ _lock = threading.Lock()
 _cache = {}
 
 
-def users():
+def users(mount_filter=None):
     names = set()
     for mount in MOUNTS:
+        if mount_filter and mount != mount_filter:continue
         try:
-            with os.scandir('/' + mount) as entries:
+            with os.scandir(mount_root(mount)) as entries:
                 for entry in entries:
                     try:
                         account = pwd.getpwnam(entry.name)
@@ -44,19 +47,19 @@ def mount_supported(mount):
     with open('/proc/self/mountinfo') as stream:
         for line in stream:
             location, filesystem = line.rstrip().split(' - ', 1)
-            if location.split()[4] != '/' + mount:
+            if location.split()[4] != str(mount_root(mount)):
                 continue
             kind, source = filesystem.split()[:2]
             if mount == 'data':
                 return kind == 'fuse.juicefs'
-            if mount == 'scratch':
-                return kind == 'xfs'
+            if mount == 'nas':
+                return kind in ('nfs', 'nfs4')
             return kind == 'nfs4' and source == '1.1.1.253:/' + mount
     return False
 
 
 def measure(mount, user):
-    path = Path('/') / mount / user
+    path = mount_root(mount) / user
     return measure_path(mount, path)
 
 
@@ -75,7 +78,7 @@ def measure_path(mount, path, timeout=25):
             if not length:
                 return dict(status='error', bytes=None)
             size = int(length.group(1))
-        elif mount == 'scratch':
+        elif mount == 'nas':
             result = subprocess.run(['nice', '-n', '15', 'du', '-sx', '--apparent-size', '-B1', '--', str(path)],
                                     capture_output=True, text=True, timeout=timeout)
             if result.returncode:
@@ -159,7 +162,7 @@ def collect_api(mount):
 
 def collect_local(mount):
     try:
-        names = users()
+        names = users(mount)
         if not names:
             raise OSError('User directories unavailable')
         supported = mount_supported(mount)
@@ -205,12 +208,11 @@ def snapshot(mount='home'):
                                             refreshing=False, next=0, error=''))
         if not data['refreshing'] and time.monotonic() >= data['next']:
             data['refreshing'] = True
-            collector = collect_local if mount == 'scratch' else collect_api
+            collector = collect_local if mount == 'nas' else collect_api
             threading.Thread(target=collector, args=(mount,), daemon=True).start()
         result = copy.deepcopy(data)
     result.pop('next')
-    result.update(interval=TTL if mount == 'scratch' else API_INTERVAL,
-                  node=os.uname().nodename if mount == 'scratch' else None)
+    result.update(interval=TTL if mount == 'nas' else API_INTERVAL, node=None)
     return result
 
 
@@ -246,7 +248,7 @@ def category(path, names=None):
 def collect_detail(mount, user):
     key = (mount, user)
     with _detail_slots:
-        root = Path('/') / mount / user
+        root = mount_root(mount) / user
         deadline = time.monotonic() + 60
         stack = deque([(root, 0)])
         visited = 0
