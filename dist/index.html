@@ -946,11 +946,19 @@ function atStep(n,step){return n==null?'':n===step?'保存步':'最近记录 · 
 function checkpointCopyIcon(target,path=''){
  return button('copy',path,'','ck-copy copy-path','type="button" aria-label="复制 '+target+' 路径"'+(path?'':' hidden'));
 }
+function checkpointStorageLocations(c){
+ const locations=new Map();
+ const add=(store,path,bytes)=>{if(!path)return;const key=store+':'+path;if(!locations.has(key)||locations.get(key).bytes==null)locations.set(key,{store,path,bytes})};
+ if(c.present)add(c.localStore||'H800',c.path,c.bytes);
+ for(const r of c.otherLocal||[])add(r.store||'H800',r.path,r.bytes);
+ for(const r of c.copies||[])add('NAS',r.destination,r.bytes);
+ return [...locations.values()];
+}
 function checkpointLocations(c){
- const local=c.present&&overview.roots.some(root=>c.path.startsWith(root+'/'));
+ const local=c.present&&c.localStore!=='NAS'&&c.transferable!==false;
  const nasCopy=[...c.copies].sort((a,b)=>Number(b.verified)-Number(a.verified)||b.updated-a.updated)[0];
- let localTools=c.present?'<span class="ck-target"><span class="ck-local-name">H800</span>'+checkpointCopyIcon('H800',c.path)+'<small>'+(c.localBytes==null?'待统计':fmt(c.localBytes))+'</small></span>':'';
- for(const replica of c.otherLocal||[])localTools+='<span class="ck-target">H800 '+checkpointCopyIcon('H800',replica.path)+'</span>';
+ let localTools=c.present?'<span class="ck-target"><span class="ck-local-name">'+esc(c.localStore||'H800')+'</span>'+checkpointCopyIcon(c.localStore||'H800',c.path)+'<small>'+(c.localBytes==null?'待统计':fmt(c.localBytes))+'</small></span>':'';
+ for(const replica of c.otherLocal||[])localTools+='<span class="ck-target">'+esc(replica.store||'H800')+' '+checkpointCopyIcon(replica.store||'H800',replica.path)+'</span>';
  if(local&&overview.checkpointUploadEnabled&&c.copies.some(x=>x.verified&&x.source===c.path))localTools+=button('removeck',c.path,'删除 H800 本地副本','outline ck-danger');
  let targets='';
  for(const dest of ['NAS','Grus','Tianji']){
@@ -978,7 +986,7 @@ function sourceGroups(items){
   let g=grouped.get(row.group);
   if(!g){g={path:row.group,name:row.group.split('/').pop(),identity:ckSources?.identities?.[row.group],count:0,bytes:0,unmeasured:0,updated:0,h800:0,nas:0,grus:0,tianji:0,copyPath:row.group};grouped.set(row.group,g)}
   g.count++;g.bytes+=row.bytes||0;if(row.bytes==null)g.unmeasured++;
-  if(row.present)g.h800++;if(row.copies.length)g.nas++;
+  if(row.present&&row.localStore!=='NAS'||row.otherLocal?.some(r=>r.store==='H800'))g.h800++;if(row.copies.length||row.present&&row.localStore==='NAS'||row.otherLocal?.some(r=>r.store==='NAS'))g.nas++;
   if(row.grus)g.grus++;
   if(row.tianji)g.tianji++;
   if(ckStore!=='all'&&row.displayPath)g.copyPath=row.displayPath.slice(0,row.displayPath.lastIndexOf('/'));
@@ -986,7 +994,7 @@ function sourceGroups(items){
  }
  return [...grouped.values()].sort((a,b)=>b.updated-a.updated||a.path.localeCompare(b.path));
 }
-function groupDetailView(g,items){return '<article class="surface below ck-detail"><div class="line">'+button('backgroups','1','← 全部训练任务','link')+'<small>'+items.length+' 个 checkpoint</small></div><h2 class="long-title">'+esc(groupLabel(g))+'</h2>'+copyButton(g.copyPath)+tableMarkup(['Checkpoint / 路径','更新时间 ↓','Step','Epoch / 总轮数','训练 loss','学习率','盘点大小'],items.map(c=>'<tr class="ck-values"><td><b>'+esc(c.name)+'</b></td><td>'+esc(updatedLabel(c))+'</td><td>'+numeric(c.step,0)+'</td><td>'+numeric(c.epoch)+' / '+numeric(c.epochs)+'</td><td>'+numeric(c.loss,8)+'<small class="sample-step">'+atStep(c.lossStep,c.step)+'</small></td><td>'+esc(c.lr==null?'—':Number(c.lr).toExponential(3))+'<small class="sample-step">'+atStep(c.lrStep,c.step)+'</small></td><td>'+fmt(c.bytes)+'</td></tr><tr class="ck-tools-row"><td colspan="7">'+checkpointLocations(c)+'</td></tr>'))+'<p class="disk-note">优先读取本地训练状态。本地 checkpoint 已清理时，从来源路径匹配且已校验的 NAS 副本读取。loss 和学习率分别取保存步或此前最近一次记录，缺少数据时显示 —。</p></article>'}
+function groupDetailView(g,items){return '<article class="surface below ck-detail"><div class="line">'+button('backgroups','1','← 全部训练任务','link')+'<small>'+items.length+' 个 checkpoint</small></div><h2 class="long-title">'+esc(groupLabel(g))+'</h2>'+copyButton(g.copyPath)+tableMarkup(['Checkpoint / 路径','更新时间 ↓','Step','Epoch / 总轮数','训练 loss','学习率','盘点大小'],items.map(c=>'<tr class="ck-values"><td><b>'+esc(c.name)+'</b>'+(c.format?'<small>'+esc(c.format)+(c.transferable===false?' · 原生格式':'')+'</small>':'')+'</td><td>'+esc(updatedLabel(c))+'</td><td>'+numeric(c.step,0)+'</td><td>'+numeric(c.epoch)+' / '+numeric(c.epochs)+'</td><td>'+numeric(c.loss,8)+'<small class="sample-step">'+atStep(c.lossStep,c.step)+'</small></td><td>'+esc(c.lr==null?'—':Number(c.lr).toExponential(3))+'<small class="sample-step">'+atStep(c.lrStep,c.step)+'</small></td><td>'+fmt(c.bytes)+'</td></tr><tr class="ck-tools-row"><td colspan="7">'+checkpointLocations(c)+'</td></tr>'))+'<p class="disk-note">优先读取本地训练状态。本地 checkpoint 已清理时，从来源路径匹配且已校验的 NAS 副本读取。loss 和学习率分别取保存步或此前最近一次记录，缺少数据时显示 —。</p></article>'}
 async function resourceView(){
  const tab=assetTab,chosen=groupPath;
  let tabs='<div class="tags asset-tabs">'+button('assetnav','ck','Checkpoints','tab','aria-pressed="'+(tab==='ck')+'"')+button('assetnav','datasets','Datasets','tab','aria-pressed="'+(tab==='datasets')+'"')+'</div>';
@@ -1008,11 +1016,21 @@ async function resourceView(){
  if(!ckSources)ckSources=await api('checkpoint-sources');
  try{await readTransfers()}catch{transfersUnavailable=true}
  tabs+='<div class="tools" aria-label="Checkpoint 来源">'+button('openscan','1','按路径检索','outline')+[['all','全部来源'],['H800','H800'],['NAS','NAS'],['Grus','Grus'],['Tianji','Tianji']].map(([id,n])=>button('ckstore',id,n,'chip','aria-pressed="'+(ckStore===id)+'"')).join('')+'</div>'+(ckSources.note?'<p class="feedback">'+esc(ckSources.note)+'</p>':'');
+ const coverage=ckSources.discovery;
+ if(coverage){
+  const status=coverage.status==='scanning'?'正在发现训练产物':coverage.status==='partial'?'部分目录尚未覆盖':'本轮发现完成';
+  tabs+='<details data-discovery-panel class="surface" style="padding:16px 22px;margin-bottom:20px"'+(document.querySelector('[data-discovery-panel]')?.open?' open':'')+'><summary>'+status+' · '+coverage.checked+' 个目录已检查'+(coverage.pending?' · '+coverage.pending+' 个待检查':'')+'</summary><p>按当前账号权限，从作业、配置和已登记路径查找；后台分批补齐。未发现不等于没有权重。</p>'+
+   (coverage.pendingJobLogs?'<p>'+coverage.pendingJobLogs+' 份作业日志待检查</p>':'')+(coverage.unreadable?'<p>'+coverage.unreadable+' 个目录无法读取</p>':'')+(coverage.limited?'<p>'+coverage.limited+' 个目录达到扫描范围上限，可按路径继续检索。</p>':'')+
+   (coverage.jobNote?'<p>'+esc(coverage.jobNote)+'</p>':'')+'</details>';
+ }
+ if(ckSources.pending?.length)tabs+='<details data-attribution-panel class="surface" style="padding:16px 22px;margin-bottom:20px"'+(document.querySelector('[data-attribution-panel]')?.open?' open':'')+'><summary>副本归属待确认 · '+ckSources.pending.length+' 项</summary><p>发现了备份或导出文件，但缺少原训练来源记录，暂不计为新的训练任务。</p>'+ckSources.pending.map(c=>'<p>'+esc(c.group.split('/').pop())+' / '+esc(c.name)+' · '+esc(c.format||'来源待确认')+' '+copyButton(c.path)+'</p>').join('')+'</details>';
  const transfers='<div id="transferPanel">'+transferPanel()+'</div>';
  const items=ckSources.items.flatMap(c=>{
   const nas=[...c.copies].sort((a,b)=>Number(b.verified)-Number(a.verified)||b.updated-a.updated)[0];
   const local=c.present?{destination:c.path,bytes:c.bytes,updated:c.localUpdated}:null;
-  const sources={H800:local,NAS:nas,Grus:c.grus,Tianji:c.tianji};
+  const replicas=c.otherLocal||[];
+  const sources={H800:c.localStore!=='NAS'?local:replicas.find(r=>r.store==='H800'),NAS:nas||(c.localStore==='NAS'?local:null)||replicas.find(r=>r.store==='NAS'),Grus:c.grus,Tianji:c.tianji};
+  for(const key of ['H800','NAS'])if(sources[key]&&!sources[key].destination)sources[key]={...sources[key],destination:sources[key].path,updated:c.updated};
   const copy=ckStore==='all'?(local||nas||c.grus||c.tianji):sources[ckStore];
   return copy?[{...c,localBytes:local?.bytes,displayPath:copy.destination,bytes:copy.bytes,updated:ckStore==='all'?c.updated:copy.updated}]:[];
  });
@@ -1043,7 +1061,7 @@ async function resourceView(){
     nasUnavailable=true;
    }
   }));
-  const rows=selected.map(c=>({step:Number(c.name.match(/[0-9]+$/)?.[0]),...metrics.get(c.path),...c})).sort((a,b)=>b.updated-a.updated||b.step-a.step);
+  const rows=selected.map(c=>{const m=metrics.get(c.path)||{};return {...c,...Object.fromEntries(['step','epoch','epochs','loss','lossStep','lr','lrStep','source'].filter(k=>k in m).map(k=>[k,m[k]]))}}).sort((a,b)=>b.updated-a.updated||b.step-a.step);
   return tabs+(nasUnavailable?'<p class="feedback">NAS 训练状态暂时无法读取，可刷新重试。</p>':'')+groupDetailView(g,rows)+transfers;
  }
  const matching=groups.filter(g=>g.path.toLowerCase().includes(assetQuery.toLowerCase()));
@@ -1488,8 +1506,8 @@ $('ckScanForm').onsubmit=async e=>{
   if(response.status===401){loginPage();return}
   const data=await response.json();if(!response.ok)throw Error(data.error||'检索失败');
   ckSources=null;groupDetails.clear();groupList=await api('checkpoint-groups');inventoryFetched=0;
-  ckStore='H800';groupPath='';assetQuery=data.path;groupIndex=0;
-  $('ckScanFeedback').textContent='找到 '+data.count+' 个 checkpoint'+(data.skipped?'，跳过 '+data.skipped+' 个不可读目录':'');
+  ckStore='all';groupPath='';assetQuery=data.path;groupIndex=0;
+  $('ckScanFeedback').textContent='已发现 '+data.count+' 个 checkpoint'+(data.coverage?.pending?'，其余目录正在分批检查':'')+(data.skipped?'，'+data.skipped+' 个目录不可读':'');
   if(page===3&&assetTab==='ck'){history.replaceState(null,'','#assets/checkpoints');await render()}
  }catch(error){$('ckScanFeedback').textContent=error.message}
  finally{submit.disabled=false}
@@ -1511,6 +1529,19 @@ async function checkVersion(){
  try{const v=await api('version');if(v.release!==document.querySelector('meta[name="atlas-release"]').content)location.reload()}catch{}finally{versionCheck=false}
 }
 setInterval(()=>{tickBoard();pollGpu();pollCpu()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page===4){pollGpu();pollCpu();tickBoard();fetchCluster().then(()=>{if(page===4)render()})}});
+let catalogPolling=false;
+setInterval(async()=>{
+ if(catalogPolling||!live||page!==3||assetTab!=='ck'||document.hidden||document.querySelector('dialog[open]')||document.activeElement?.closest('form'))return;
+ catalogPolling=true;
+ try{
+  const status=await api('checkpoint-discovery');
+  const changed=!ckSources||ckSources.discoveryRevision!==status.revision;
+  const progress=JSON.stringify(ckSources?.discovery)!==JSON.stringify(status.coverage);
+  if(changed){ckSources=await api('checkpoint-sources');groupDetails.clear()}
+  else{ckSources.discovery=status.coverage;ckSources.discoveryStamp=status.stamp}
+  if((changed||progress)&&page===3&&assetTab==='ck')await render();
+ }catch{}finally{catalogPolling=false}
+},20000);
 setInterval(checkVersion,10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion()});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 if(teamHttp&&!tabToken)loginPage();else {

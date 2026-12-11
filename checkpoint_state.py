@@ -32,7 +32,7 @@ def checkpoint_metrics(state, step, own_state):
         if not isinstance(row,dict):
             continue
         at=number(row.get('step'))
-        if at is None or at>step:
+        if at is None or step is None or at>step:
             continue
         if at==step and number(row.get('epoch')) is not None:
             exact_epoch=row['epoch']

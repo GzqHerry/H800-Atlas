@@ -4,6 +4,7 @@ import hashlib
 import os
 import tempfile
 import training_eta
+import checkpoint_discovery as discovery
 from scheduler import scheduling, command_details
 from cpu_usage import add_cpu_usage
 from gpu_usage import add_gpu_usage
@@ -97,95 +98,70 @@ def inventory(home):
 
 def checkpoint_groups(home):
     groups=defaultdict(dict)
+    # Historical archive receipts remain visible after local cleanup.
     for value, entry in inventory(home).items():
         path=Path(value)
         if CK_NAME.fullmatch(path.name):
+            if path.exists():path=path.resolve()
             groups[path.parent][path.name]=entry[1]
-    tasks=set(groups)
-    for catalog in (home/'.local/share/h800-atlas/checkpoint-scans').glob('*.json'):
-        for folder in json.loads(catalog.read_text()):
-            path=Path(folder)
-            if CK_NAME.fullmatch(path.name) and path.is_dir():
-                groups[path.parent].setdefault(path.name,None)
-            if CK_NAME.fullmatch(path.name):
-                tasks.add(path.parent)
-    # Discover sibling runs in personal output collections. Inspect names only,
-    # never recurse into weights or walk a user's entire workspace.
-    personal=(home, *(Path(base)/home.name for base in ('/workspace','/data','/scratch')))
-    collections={root/'Enactive'/'output' for root in personal}
-    for task in tasks:
-        collection=task.parent
-        if collection.name in ('output','outputs','train_runs','enactive-runs','checkpoints') and any(root in collection.parents for root in personal):
-            collections.add(collection)
-    for collection in collections:
-        try:
-            if collection.resolve(strict=True)!=collection:continue
-            with os.scandir(collection) as entries:
-                for entry in entries:
-                    if not entry.name.startswith('.') and entry.is_dir(follow_symlinks=False):
-                        if CK_NAME.fullmatch(entry.name):
-                            tasks.add(collection)
-                        else:
-                            tasks.add(Path(entry.path))
-        except OSError:
-            continue
-    for task in tasks:
-        try:
-            with os.scandir(task) as entries:
-                for entry in entries:
-                    if CK_NAME.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False):
-                        groups[task].setdefault(entry.name,None)
-        except OSError:
-            continue
+    for row in discovery.snapshot(home)['items']:
+        path=Path(row['path'])
+        groups[path.parent].setdefault(path.name,row['bytes'])
     return groups
 
+
 def scan_checkpoints(home, value):
-    if not isinstance(value,str) or not value.strip():raise ValueError('请输入 H800 目录的绝对路径')
+    if not isinstance(value,str) or not value.strip():raise ValueError('请输入训练输出目录的绝对路径')
     root=Path(value.strip()).expanduser()
     if not root.is_absolute():raise ValueError('请输入绝对路径或以 ~/ 开头的路径')
     root=root.resolve(strict=True)
-    if not root.is_dir():raise ValueError('请选择目录')
-    if root==Path('/') or root.parts[1] in ('proc','sys','dev','run'):
-        raise ValueError('请选择训练任务或输出目录')
-    found=[]
-    if CK_NAME.fullmatch(root.name):
-        next(root.iterdir(),None)
-        found.append(str(root))
-    else:
-        started=time.monotonic()
-        skipped=0
-        def inaccessible(error):
-            nonlocal skipped
-            if Path(error.filename)==root:raise error
-            skipped+=1
-        for i,(directory,dirs,_) in enumerate(os.walk(root,onerror=inaccessible)):
-            if i>=30000 or time.monotonic()-started>20:
-                raise ValueError('目录较大，请输入更具体的训练输出目录')
-            descend=[]
-            for name in dirs:
-                p=Path(directory)/name
-                if name.startswith('.') or p.is_symlink():continue
-                if CK_NAME.fullmatch(name):
-                    if os.access(p,os.R_OK|os.X_OK):found.append(str(p))
-                else:descend.append(name)
-            dirs[:]=descend
+    if not root.is_dir() or len(root.parts)<4 or discovery.excluded(root):
+        raise ValueError('请选择正式训练的输出目录')
+    next(root.iterdir(),None)
     index=home/'.local/share/h800-atlas/checkpoint-scans'
-    index.mkdir(parents=True,exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=index,mode='w',delete=False) as tmp:
-        try:
-            json.dump(found,tmp)
-            tmp.flush()
-            os.replace(tmp.name,index/(hashlib.sha256(os.fsencode(root)).hexdigest()+'.json'))
-        finally:Path(tmp.name).unlink(missing_ok=True)
-    return dict(path=str(root),count=len(found),skipped=0 if CK_NAME.fullmatch(root.name) else skipped)
+    discovery.atomic(index/(hashlib.sha256(os.fsencode(root)).hexdigest()+'.json'),[str(root)])
+    result=discovery.snapshot(home,True)
+    found=[r for r in result['items'] if Path(r['path'])==root or root in Path(r['path']).parents]
+    return dict(path=str(root),count=len(found),skipped=result['coverage']['unreadable'],coverage=result['coverage'])
 
 
 def checkpoint_index(home):
-    groups=checkpoint_groups(home)
-    items=[dict(updated=max((saved_time(p/n) for n in names),default=0),path=str(p),name=p.name,count=len(names),bytes=sum(v or 0 for v in names.values()),
-                 unmeasured=sum(v is None for v in names.values()))
-            for p,names in groups.items()]
-    return sorted(items,key=lambda row:(-row["updated"],row["path"]))
+    records={r['path']:r for r in discovery.snapshot(home)['items']}
+    groups={}
+    representatives={}
+    for parent,names in checkpoint_groups(home).items():
+        for name,size in names.items():
+            path=parent/name
+            row=records.get(str(path),{})
+            if row.get('attribution')=='unconfirmed':continue
+            group=row.get('group',str(discovery.training_root(path)))
+            run=row.get('runId',group)
+            group=representatives.setdefault(run,group)
+            step=row.get('step',discovery.step_of(path))
+            key=step if step is not None else name
+            slots=groups.setdefault(group,{})
+            existing=slots.get(key)
+            value=dict(updated=saved_time(path),bytes=size)
+            if not existing or existing['bytes'] is None:slots[key]=value
+    items=[dict(updated=max((r['updated'] for r in slots.values()),default=0),path=p,name=Path(p).name,count=len(slots),
+                bytes=sum(r['bytes'] or 0 for r in slots.values()),unmeasured=sum(r['bytes'] is None for r in slots.values()))
+           for p,slots in groups.items()]
+    return sorted(items,key=lambda row:(-row['updated'],row['path']))
+
+
+def training_locations(home):
+    records={r['path']:r for r in discovery.snapshot(home)['items']}
+    result=defaultdict(list)
+    representatives={}
+    for parent,names in checkpoint_groups(home).items():
+        for name in names:
+            path=parent/name
+            row=records.get(str(path),{})
+            if row.get('attribution')=='unconfirmed':continue
+            group=row.get('group',str(discovery.training_root(path)))
+            group=representatives.setdefault(row.get('runId',group),group)
+            result[Path(group)].append(path)
+    return result
 
 
 def checkpoint_detail(home, group, safe):
@@ -197,7 +173,8 @@ def checkpoint_detail(home, group, safe):
     parent_state=None
     for name,size in groups[parent].items():
         path=parent/name
-        step=int(CK_NAME.fullmatch(name)[1])
+        record=next((r for r in discovery.snapshot(home)['items'] if r['path']==str(path)),{})
+        step=record.get('step',discovery.step_of(path))
         source=path/'trainer_state.json'
         # Only the two fixed trainer-state locations of a registered group are read here.
         def metadata_path(p):
@@ -211,9 +188,9 @@ def checkpoint_detail(home, group, safe):
                 parent_state=read_state(source,metadata_path)
             state=parent_state
         own_state=source.parent==path
-        rows.append(dict(updated=saved_time(path),name=name,path=str(path),bytes=size,present=path.is_dir(),
+        rows.append(dict(updated=saved_time(path),name=name,path=str(path),bytes=size,present=path.exists(),
                          source=str(source) if state else None,**checkpoint_metrics(state,step,own_state)))
-    return sorted(rows,key=lambda row:(row['updated'],row['step']),reverse=True)
+    return sorted(rows,key=lambda row:(row['updated'],row['step'] if row['step'] is not None else -1),reverse=True)
 
 def lookup_command(job_id):
     for job in cluster()['jobs']:

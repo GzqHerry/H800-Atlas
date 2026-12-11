@@ -115,7 +115,7 @@ function gpuHours(){
 function storageMap(){
  const items=ckSources?.items||[],groups=new Map();let unknown=0;
  for(const c of items){
-  const sizes=studio.store==='NAS'?c.copies.map(x=>x.bytes):c.present?[c.bytes]:[];
+  const sizes=checkpointStorageLocations(c).filter(x=>x.store===studio.store).map(x=>x.bytes);
   for(const size of sizes){if(size==null){unknown++;continue}if(size>0)groups.set(c.group,(groups.get(c.group)||0)+size)}
  }
  const data=[...groups].map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);

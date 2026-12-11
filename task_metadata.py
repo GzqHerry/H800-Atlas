@@ -136,7 +136,10 @@ def describe(group, checkpoints, safe, dataset_safe=None, source_group=None):
             effective = values
             break
     state = saved = {}
-    for checkpoint in sorted(checkpoints, key=lambda p: int(re.search(r'\d+$', str(p))[0]), reverse=True)[:4]:
+    def saved_order(path):
+        match=re.search(r'\d+$',Path(path).stem)
+        return int(match[0]) if match else -1
+    for checkpoint in sorted(checkpoints, key=saved_order, reverse=True)[:4]:
         if not saved:
             saved = read(Path(checkpoint)/'config.json')
         if not state:

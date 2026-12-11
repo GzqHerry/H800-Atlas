@@ -9,7 +9,8 @@ from bisect import bisect_right
 from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
-from monitor import CK_NAME, checkpoint_groups, expand_nodes, number, read_state, slurm
+from monitor import CK_NAME, checkpoint_groups, training_locations, expand_nodes, number, read_state, slurm
+import checkpoint_discovery as discovery
 from insights import gpu_counts, discover
 
 HISTORY = Path(__file__).resolve().parents[2] / 'samples' / 'nodes.json'
@@ -233,13 +234,14 @@ def checkpoint_evaluation(folder,group,step,safe):
 def training_summary(home,safe):
     jobs=set()
     evaluations=[]
-    for group,names in checkpoint_groups(home).items():
+    records={r['path']:r for r in discovery.snapshot(home)['items']}
+    for group,paths in training_locations(home).items():
         manifest=read_state(group/'launch_configs/launch_manifest.json',safe)
         job=manifest.get('slurm_job_id')
         if job:jobs.add(str(job))
-        for name in names:
-            step=int(CK_NAME.fullmatch(name)[1])
-            evaluation=checkpoint_evaluation(group/name,group,step,safe)
+        for path in paths:
+            step=records.get(str(path),{}).get('step',discovery.step_of(path))
+            evaluation=checkpoint_evaluation(path,group,step,safe)
             if evaluation:evaluations.append(evaluation)
     return dict(jobs=sorted(jobs),evaluations=evaluations)
 
@@ -247,10 +249,11 @@ def training_summary(home,safe):
 def training_charts(home,safe):
     curves=[]
     evaluations=[]
-    for group,names in checkpoint_groups(home).items():
+    records={r['path']:r for r in discovery.snapshot(home)['items']}
+    for group,paths in training_locations(home).items():
         saves=[]
         candidates=[]
-        for folder in [group,*[group/n for n in names]]:
+        for folder in dict.fromkeys([group,*paths]):
             try:
                 path=safe(folder/'trainer_state.json')
                 stat=path.stat()
@@ -258,8 +261,9 @@ def training_charts(home,safe):
                 candidates.append((stat.st_mtime_ns,path,stat.st_size))
             except (OSError,ValueError):pass
             if folder!=group and folder.is_dir():
-                step=int(CK_NAME.fullmatch(folder.name)[1])
-                saves.append(dict(step=step,path=str(folder)))
+                step=records.get(str(folder),{}).get('step',discovery.step_of(folder))
+                if step is None:continue
+                if not any(s['step']==step for s in saves):saves.append(dict(step=step,path=str(folder)))
                 evaluation=checkpoint_evaluation(folder,group,step,safe)
                 if evaluation:evaluations.append(evaluation)
         for stamp,path,size in sorted(candidates,reverse=True):
