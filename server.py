@@ -622,6 +622,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs):
         if local.get('kind')=='file' and step is None:key=path.name
         index = group, key
         row = by_step.setdefault(index, local)
+        row.setdefault('step',step)
         if row is not local:
             if local['present']:
                 row.setdefault('otherLocal', []).append(dict(path=str(path), bytes=local['bytes'],store=local.get('localStore','H800'),format=local.get('format'),kind=local.get('kind')))
@@ -667,7 +668,7 @@ def merge_checkpoint_locations(rows, grus_copies, tianji_copies, jobs):
                 row = by_step.get((group,step))
             if row is None:
                 path = str(dst)
-                row = dict(path=path,group=group,name=dst.name,present=False,bytes=copy['bytes'],
+                row = dict(path=path,group=group,name=dst.name,step=step,present=False,bytes=copy['bytes'],
                            updated=copy['updated'],copies=[])
                 if names[dst.parent.name] and not copy.get('sourceKey') and not copy.get('taskKey'):
                     row['attribution']='unconfirmed'

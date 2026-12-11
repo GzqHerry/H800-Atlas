@@ -317,6 +317,11 @@ class DiscoveryTests(unittest.TestCase):
         remote=dict(destination='/mnt/data0/arx_ckpts/exp/checkpoint-10',bytes=10,updated=10)
         self.assertEqual(len(self.merge([d.assign_identity(d.inspect(p),[])],[remote])),2)
 
+    def test_remote_only_checkpoint_keeps_step(self):
+        remote=dict(destination='/mnt/data0/arx_ckpts/exp/checkpoint-123',bytes=10,updated=10)
+        result=self.merge([], [remote])
+        self.assertEqual(result[0]['step'],123)
+
     def test_best_last_are_distinct_not_step_zero(self):
         self.put('exp/metrics.jsonl',b'{}')
         a=self.put('exp/model_best.pt');b=self.put('exp/model_last.pt')
