@@ -342,11 +342,11 @@ class Handler(BaseHTTPRequestHandler):
             if worker and expired(worker,now):worker=None
         body={}
         if self.command=='POST':
-            action={'/auth/login':'login','/auth/logout':'logout','/api/upload':'upload','/api/remove-local':'remove-local','/api/avatar':'avatar','/api/profile-cover':'cover','/api/profile':'bio','/api/checkpoint-scan':'checkpoint-scan','/api/wandb-link':'wandb-link'}.get(path)
+            action={'/auth/login':'login','/auth/logout':'logout','/api/upload':'upload','/api/remove-local':'remove-local','/api/cleanup-submit':'cleanup-submit','/api/avatar':'avatar','/api/profile-cover':'cover','/api/profile':'bio','/api/checkpoint-scan':'checkpoint-scan','/api/wandb-link':'wandb-link'}.get(path)
             if not action or self.headers.get('Origin')!=origin or self.headers.get('X-Atlas-Action')!=action:
                 return self.reply(403,{'error':'请求来源无效'})
             length=int(self.headers.get('Content-Length',0))
-            limit=768*1024 if path in ('/api/avatar','/api/profile-cover') else 8192
+            limit=8*1024*1024 if path=='/api/cleanup-submit' else 768*1024 if path in ('/api/avatar','/api/profile-cover') else 8192
             if not 0<=length<=limit or (not length and path!='/auth/logout'):
                 return self.reply(400,{'error':'请求大小无效'})
             if length:

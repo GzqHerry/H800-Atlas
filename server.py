@@ -797,6 +797,72 @@ def checkpoint_discovery_status():
     scan=discovery.snapshot(H)
     return dict(coverage=scan['coverage'],stamp=scan['stamp'],revision=scan.get('revision'))
 
+def cleanup_preview():
+    if not nas.enabled():raise ValueError(nas.unavailable_note())
+    copies={}
+    for copy in nas.remote('checkpoints'):
+        if copy.get('verified'):copies.setdefault(copy['source'],[]).append(copy)
+    active={j.get('meta',{}).get('resolved',j['source']) for j in nas.job_list() if j['state'] not in ('完成','失败')}
+    items=[];skipped=[];seen=set()
+    for parent,names in checkpoint_groups(H).items():
+        for name in names:
+            path=Path(parent)/name
+            if str(path) not in copies or not path.exists():continue
+            try:
+                source=checkpoint_read_safe(path)
+                if discovery.storage(source)=='NAS':continue
+                if path.is_symlink() or source.is_mount() or not (source.is_file() or source.is_dir()):
+                    raise ValueError('链接、挂载点或非普通文件，已保留')
+                if source.stat().st_uid!=os.getuid():raise ValueError('不属于当前账号，已保留')
+                if str(source) in active:raise ValueError('已有上传或清理任务，暂不清理')
+                if str(source) in seen:continue
+                seen.add(str(source))
+                copy=max(copies[str(path)],key=lambda c:c['updated'])
+                items.append(dict(path=str(path),resolved=str(source),identity=nas.cleanup_identity(source),
+                                  bytes=copy.get('bytes'),destination=copy['destination']))
+            except (OSError,ValueError) as exc:
+                skipped.append(dict(path=str(path),reason=str(exc)))
+    # Nested registered artifacts must never be deleted twice or implicitly by their parent.
+    paths={Path(item['resolved']) for item in items}
+    overlapping=set()
+    for path in paths:
+        for parent in path.parents:
+            if parent in paths:overlapping.update((path,parent))
+    safe_items=[]
+    for item in items:
+        if Path(item['resolved']) in overlapping:skipped.append(dict(path=item['path'],reason='与其他 checkpoint 目录重叠，请单独核对'))
+        else:safe_items.append(item)
+    return dict(items=safe_items,skipped=skipped,user=H.name,host=os.uname().nodename,
+                note='' if copies else '当前 NAS 未发现带来源校验记录的完整备份；仅有同名目录不作为清理依据。',
+                bytes=sum(c['bytes'] or 0 for c in safe_items),unknownBytes=sum(c['bytes'] is None for c in safe_items))
+
+
+def cleanup_submit(body):
+    requested=body.get('items')
+    if not isinstance(requested,list) or not 1<=len(requested)<=1000:
+        raise ValueError('请先预览并确认清理清单（每批最多 1000 项）')
+    if any(not isinstance(c,dict) or not isinstance(c.get('path'),str) or not isinstance(c.get('identity'),str) or not re.fullmatch('[0-9a-f]{64}',c['identity']) for c in requested):
+        raise ValueError('清理清单无效，请重新预览')
+    current=cleanup_preview()
+    candidates={c['path']:c for c in current['items']}
+    reasons={c['path']:c['reason'] for c in current['skipped']}
+    metas=[];skipped=[];seen=set()
+    for selected in requested:
+        path=selected['path']
+        if path in seen:continue
+        seen.add(path)
+        candidate=candidates.get(path)
+        if candidate is None:
+            skipped.append(dict(path=path,reason=reasons.get(path,'本地副本或已校验 NAS 备份已不可用')));continue
+        if candidate['identity']!=selected['identity']:
+            skipped.append(dict(path=path,reason='预览后本地 checkpoint 已改变，请重新预览'));continue
+        p=Path(path)
+        metas.append(dict(path=path,resolved=candidate['resolved'],name=p.name,group=str(p.parent),kind='checkpoint',
+                          cleanupIdentity=candidate['identity']))
+    result=nas.enqueue_cleanup_batch(metas) if metas else dict(jobs=[],skipped=[])
+    return dict(jobs=result['jobs'],skipped=skipped+result['skipped'])
+
+
 def route(method, target, body):
     if method == 'GET' and urlsplit(target).path == '/api/cpu-live':
         from cpu_usage import live_cpu_sample
@@ -822,6 +888,8 @@ def route(method, target, body):
         except PermissionError:return 403,dict(error='当前 H800 账号无权读取该目录')
         except ValueError as exc:return 400,dict(error=str(exc))
         return 200,dict(result,inventory=profile_inventory())
+    if u.path=='/api/cleanup-preview' and method=='GET':return 200,cleanup_preview()
+    if u.path=='/api/cleanup-submit' and method=='POST':return 202,cleanup_submit(body)
     if method=='POST' and u.path in ('/api/upload','/api/remove-local'):
         destination=body.get('destination','NAS') if u.path=='/api/upload' else 'NAS'
         if destination not in ('NAS',*grus.TARGETS):return 400,{'error':'未知的上传目标'}
@@ -836,8 +904,8 @@ def route(method, target, body):
         if destination=='NAS' and discovery.storage(source)=='NAS':
             return 409,{'error':'此 checkpoint 已位于 NAS，无需重复上传'}
         action='remove' if u.path=='/api/remove-local' else 'upload'
-        if action=='remove' and (not source.is_dir() or discovery.storage(source)=='NAS'):
-            return 400,{'error':'本地清理仅支持 H800 checkpoint 目录'}
+        if action=='remove' and discovery.storage(source)=='NAS':
+            return 400,{'error':'本地清理仅支持 H800 checkpoint'}
         if destination in grus.TARGETS:
             capability=grus.capability(source,destination)
             if not capability['allowed']:return 400,{'error':capability['reason']}
@@ -848,6 +916,7 @@ def route(method, target, body):
         if destination in grus.TARGETS and not re.fullmatch('[0-9a-f]{32}',grant or ''):
             return 403,dict(error='请通过 Atlas 登录后提交远端上传')
         meta = dict(name=path.name,group=str(path.parent),path=str(path),resolved=str(source),kind='checkpoint',artifactKind='file' if source.is_file() else 'directory')
+        if action=='remove':meta['cleanupIdentity']=nas.cleanup_identity(source)
         if destination in grus.TARGETS:
             meta.update(payloadMode=capability['payload'],format=record.get('format'),gatewayRelay=bool(body.get('gatewayRelay')))
             if capability['payload']=='archive' and not meta['gatewayRelay']:

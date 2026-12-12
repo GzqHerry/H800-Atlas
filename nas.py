@@ -240,6 +240,39 @@ def enqueue(checkpoint, action='upload', job_id=None, failed_relays=()):
         write_job(job)
         return job
 
+def enqueue_cleanup_batch(checkpoints):
+    """One worker drains a batch, avoiding hundreds of checksum workers waiting on NAS."""
+    JOBS.mkdir(mode=0o700,parents=True,exist_ok=True)
+    jobs=[];skipped=[];created=[]
+    with (JOBS/'submit.lock').open('a+') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        active={j.get('meta',{}).get('resolved',j['source']):j for j in job_list() if j['state'] not in ('完成','失败')}
+        for meta in checkpoints:
+            existing=active.get(meta['resolved'])
+            if existing:
+                if existing.get('action')=='remove':jobs.append(existing)
+                else:skipped.append(dict(path=meta['path'],reason='已有上传任务，暂不清理'))
+                continue
+            job=dict(id=uuid.uuid4().hex,host=os.uname().nodename.lower(),source=meta['path'],meta=meta,
+                     action='remove',started=int(time.time()),state='等待复核',percent=0)
+            active[meta['resolved']]=job;created.append(job);jobs.append(job)
+        if created:
+            child=None
+            try:
+                child=subprocess.Popen([sys.executable,__file__,'--remove-batch',*[j['id'] for j in created]],
+                                       start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                for job in created:
+                    job['pid']=child.pid;write_job(job)
+            except Exception:
+                if child is not None:child.terminate();child.wait()
+                for job in created:
+                    job.update(state='失败',error='批量清理进程未能启动，请重新预览')
+                    try:write_job(job)
+                    except OSError:pass
+                raise
+    return dict(jobs=jobs,skipped=skipped)
+
+
 def source_signature(root,cleanup=False):
     digest=hashlib.sha256()
     size=0
@@ -297,18 +330,32 @@ def compare_cleanup_copy(cmd, size, update):
     return False
 
 
+def cleanup_identity(path):
+    st=path.lstat()
+    # Include the tree, not only directory timestamps (several writes can share a clock tick).
+    # Hash to text so nanosecond timestamps survive a JavaScript JSON round trip exactly.
+    values=[st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns,st.st_ctime_ns,source_signature(path,cleanup=True)[0]]
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
 def remove_verified_copy(path, job, update):
     candidates=[c for c in remote('checkpoints') if c['source']==job['source'] and c['verified']]
     if not candidates:raise ValueError('未找到该 checkpoint 的已校验 NAS 副本')
     if path.is_symlink() or path.is_mount() or path!=Path(job['meta']['resolved']) or path.stat().st_uid!=os.getuid():
         raise ValueError('本地目录归属或路径已改变')
+    if job['meta'].get('cleanupIdentity') and cleanup_identity(path)!=job['meta']['cleanupIdentity']:
+        raise ValueError('本地 checkpoint 在确认后发生变化，请重新预览')
     before=path.stat()
+    is_file=path.is_file()
     signature,size=source_signature(path,cleanup=True)
     if not size:raise ValueError('本地 checkpoint 为空，请检查目录')
     for copy in sorted(candidates,key=lambda c:-c['updated']):
         destination=copy['destination']
+        dest=Path(destination_path(destination))
+        if dest.is_file()!=is_file or (not is_file and not dest.is_dir()):continue
+        suffix='' if is_file else '/'
         cmd=['rsync','-rl','--protect-args','--checksum','--dry-run','--delete',
-             '-ii','--outbuf=L','--out-format=%i|%l',str(path)+'/',destination_path(destination)+'/']
+             '-ii','--outbuf=L','--out-format=%i|%l',str(path)+suffix,str(dest)+suffix]
         if compare_cleanup_copy(cmd,size,update):break
     else:raise ValueError('NAS 与本地内容不同，已保留本地副本')
     if source_signature(path,cleanup=True)[0]!=signature or not os.path.samestat(before,path.stat()):
@@ -319,12 +366,16 @@ def remove_verified_copy(path, job, update):
     update('清理中',destination=destination,staging=str(staged))
     path.rename(staged)
     try:
-        if not os.path.samestat(before,staged.lstat()) or source_signature(staged,cleanup=True)[0]!=signature:
+        after=staged.lstat()
+        # Renaming a single file changes its ctime; its inode, size and mtime must stay fixed.
+        stable=(after.st_size,after.st_mtime_ns,after.st_mode)==(before.st_size,before.st_mtime_ns,before.st_mode) if is_file else source_signature(staged,cleanup=True)[0]==signature
+        if not os.path.samestat(before,after) or not stable:
             raise ValueError('本地目录在清理前已改变')
     except Exception:
         if not os.path.lexists(path):staged.rename(path)
         raise
-    shutil.rmtree(staged)
+    if is_file:staged.unlink()
+    else:shutil.rmtree(staged)
     update('完成',percent=100,bytes=size,staging=None)
 
 
@@ -397,4 +448,6 @@ def worker(jid):
 
 if __name__=='__main__':
     os.umask(0o077)
-    worker(sys.argv[1])
+    if sys.argv[1]=='--remove-batch':
+        for jid in sys.argv[2:]:worker(jid)
+    else:worker(sys.argv[1])
