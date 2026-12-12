@@ -108,7 +108,7 @@ html[data-theme=dark]{color-scheme:dark;--paper:#17181c;--ink:#ecedf2;--soft:#b1
 .ck-detail{--ck-h800:#245d9b;--ck-nas:#226c4b;--ck-grus:#7142a2;--ck-tianji:#95500c}
 [data-theme=dark] .ck-detail{--ck-h800:#9ac9ff;--ck-nas:#8fddb4;--ck-grus:#d0a6ff;--ck-tianji:#ffc281}
 .ck-local-name{--ck-accent:var(--ck-h800)}
-.ck-destination[data-destination="NAS"]{--ck-accent:var(--ck-nas)}
+.ck-destination[data-destination="NAS"],.ck-destination[data-destination="NAS-Orion"]{--ck-accent:var(--ck-nas)}
 .ck-destination[data-destination="Grus"]{--ck-accent:var(--ck-grus)}
 .ck-destination[data-destination="Tianji"]{--ck-accent:var(--ck-tianji)}
 .ck-target :is(.ck-destination,.ck-local-name){font-size:12px;font-weight:600;white-space:nowrap;border-radius:7px;padding:3px 8px;line-height:20px;color:var(--ck-accent);background:color-mix(in srgb,var(--ck-accent) 13%,var(--white));border:1px solid color-mix(in srgb,var(--ck-accent) 24%,var(--white))}
@@ -274,7 +274,7 @@ html[data-theme=dark] .upload-meter.moving{--meter:#5599ff;--tip:#79c9ff}
 </dialog><dialog id="nasBatchDialog" aria-labelledby="nasBatchTitle">
  <h2 id="nasBatchTitle">一键备份 NAS</h2>
  <label for="nasBatchTarget">目标存储</label>
- <select id="nasBatchTarget"><option value="NAS">NAS · datasets — /nfs/datasets</option><option value="NAS-Orion" disabled>NAS · Orion — 待连接核验</option></select>
+ <select id="nasBatchTarget"><option value="NAS">NAS · datasets — /nfs/datasets</option><option value="NAS-Orion">NAS · Orion — 172.30.80.1</option></select>
  <p id="nasBatchDescription"></p><p id="nasBatchStatus" role="status"></p><div id="nasBatchList"></div>
  <div class="tools"><button id="nasBatchCancel" class="outline" autofocus>取消</button><button id="nasBatchReconcile" class="link">先核验已有副本</button><button id="nasBatchConfirm" class="outline" disabled>确认开始备份</button></div>
 </dialog><dialog id="grusUploadDialog" aria-labelledby="grusUploadTitle"><form id="grusUploadForm">
@@ -661,7 +661,7 @@ async function fetchNAS(){
  nasWhen=Date.now()
 }
 const storeLabel=s=>({'NAS':'NAS · datasets','NAS-Orion':'NAS · Orion'})[s]||s;
-const uploadTarget=t=>t.destination?.startsWith('/mnt/orion/data/public/')?'NAS-Orion':({'upload-grus':'Grus','upload-tianji':'Tianji','upload-agx':'AGX'})[t.action]||'NAS';
+const uploadTarget=t=>t.meta?.nasStore|| (t.destination?.startsWith('/mnt/orion/data/public/')?'NAS-Orion':({'upload-grus':'Grus','upload-tianji':'Tianji','upload-agx':'AGX'})[t.action]||'NAS');
 const transferDone=t=>t.state==='完成'||t.state==='失败';
 function transferError(job){
  const error=job.error||'传输失败，请查看任务详情。';
@@ -731,7 +731,7 @@ function transferPanel(){
  const shown=transfersExpanded?rows:rows.slice(0,4);
  const counts=running.length+' 项执行中 · '+waiting.length+' 项等待'+(failed.length?' · '+failed.length+' 项失败':'');
  return '<section class="surface transfer-panel" aria-labelledby="transferTitle"><div class="line"><h2 id="transferTitle">传输任务</h2><small>'+counts+'</small></div>'+
- '<p class="disk-note">NAS、Grus、Tianji 与 AGX 分别排队，可同时传输。远端目标在各账号之间共用传输通道，NAS 校验与本地清理共用 NAS 队列。等待项按提交时间展示。</p>'+
+ '<p class="disk-note">datasets NAS、Orion NAS、Grus、Tianji 与 AGX 分别排队，可同时传输。上传与核验共用各自目标的队列；清理前会再次完整校验备份。等待项按提交时间展示。</p>'+
  (transfersUnavailable?'<p class="feedback" role="status">传输状态暂时无法更新，当前显示上次读取的记录。</p>':'')+
  (shown.length?'<div class="transfer-list">'+shown.map(t=>{
   const group=t.meta?.group||t.source.slice(0,t.source.lastIndexOf('/'));
@@ -861,11 +861,12 @@ $('ckBulkConfirm').onclick=async()=>{
   bulkCleanupItems=[];$('ckBulkConfirm').textContent='请重新预览';
  }finally{bulkCleanupSubmitting=false}
 };
-let nasBatchItems=[],nasBatchMode='upload',nasBatchBusy=false,nasBatchRevision=0;
+let nasBatchItems=[],nasBatchMode='upload',nasBatchStore='NAS',nasBatchBusy=false,nasBatchRevision=0;
 async function previewNasBatch(mode='upload'){
  if(nasBatchBusy)return;
  const dialog=$('nasBatchDialog'),revision=++nasBatchRevision;
  nasBatchMode=mode;nasBatchItems=[];
+ nasBatchStore=$('nasBatchTarget').value||'NAS';
  $('nasBatchTitle').textContent=mode==='verify'?'核验已有 NAS 镜像副本':'一键备份 NAS';
  $('nasBatchDescription').textContent=mode==='verify'?'按来源目录关系寻找已有镜像，逐项比对完整文件内容。只有通过校验的副本才会用于本地清理，本操作不删除文件。':'范围为当前账号全部已登记的 H800 checkpoint，不受筛选或分页影响。完整保存权重、优化器和训练状态，校验后登记；已有有效备份或正在处理的项目会跳过。';
  $('nasBatchConfirm').disabled=true;$('nasBatchConfirm').textContent=mode==='verify'?'确认开始核验':'确认开始备份';
@@ -873,9 +874,9 @@ async function previewNasBatch(mode='upload'){
  $('nasBatchStatus').textContent='正在生成清单…';$('nasBatchList').innerHTML='';
  if(!dialog.open)dialog.showModal();
  try{
-  const result=await api('nas-batch-preview',{mode});if(revision!==nasBatchRevision||!dialog.open)return;
+  const result=await api('nas-batch-preview',{mode,destination:nasBatchStore});if(revision!==nasBatchRevision||!dialog.open)return;
   nasBatchItems=result.items.slice(0,1000);
-  $('nasBatchStatus').textContent=nasBatchItems.length?nasBatchItems.length+' 项 · '+fmt(nasBatchItems.reduce((sum,c)=>sum+c.bytes,0))+' · 目标 NAS · datasets'+(result.items.length>1000?'（每批最多 1000 项）':''):'暂无待'+(mode==='verify'?'核验的对应镜像':'备份的 checkpoint')+'。';
+  $('nasBatchStatus').textContent=nasBatchItems.length?nasBatchItems.length+' 项 · '+fmt(nasBatchItems.reduce((sum,c)=>sum+c.bytes,0))+' · 目标 '+storeLabel(nasBatchStore)+(result.items.length>1000?'（每批最多 1000 项）':''):'暂无待'+(mode==='verify'?'核验的对应镜像':'备份的 checkpoint')+'。';
   $('nasBatchList').innerHTML=(nasBatchItems.length?'<details><summary>查看清单（'+nasBatchItems.length+' 项）</summary><ul>'+nasBatchItems.map(c=>'<li>'+esc(c.path)+'<small>'+fmt(c.bytes)+(c.destination?' · NAS：'+esc(c.destination):'')+'</small></li>').join('')+'</ul></details>':'')+cleanupSkippedList(result.skipped);
   $('nasBatchConfirm').disabled=!nasBatchItems.length;
  }catch(e){if(revision===nasBatchRevision&&dialog.open)$('nasBatchStatus').textContent='无法生成清单：'+e.message}
@@ -883,18 +884,20 @@ async function previewNasBatch(mode='upload'){
 $('nasBatchCancel').onclick=()=>$('nasBatchDialog').close();
 $('nasBatchDialog').addEventListener('close',()=>{if(!nasBatchBusy){nasBatchRevision++;nasBatchItems=[]}});
 $('nasBatchReconcile').onclick=()=>previewNasBatch('verify');
+$('nasBatchTarget').onchange=()=>previewNasBatch(nasBatchMode);
 $('nasBatchConfirm').onclick=async()=>{
  if(nasBatchBusy||!nasBatchItems.length||!$('nasBatchDialog').open)return;
  nasBatchBusy=true;$('nasBatchConfirm').disabled=true;$('nasBatchReconcile').disabled=true;
+ $('nasBatchTarget').disabled=true;
  try{
-  const r=await atlasFetch('/api/nas-batch-submit',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Action':'nas-batch-submit'},body:JSON.stringify({mode:nasBatchMode,destination:'NAS',items:nasBatchItems.map(({path,identity})=>({path,identity}))})});
+  const r=await atlasFetch('/api/nas-batch-submit',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Action':'nas-batch-submit'},body:JSON.stringify({mode:nasBatchMode,destination:nasBatchStore,items:nasBatchItems.map(({path,identity})=>({path,identity}))})});
   if(r.status===401){$('nasBatchDialog').close();loginPage();return}
   const result=await r.json();if(!r.ok)throw Error(result.error||'提交失败');
   transferRevision++;const ids=new Set(result.jobs.map(j=>j.id));transferRows=[...result.jobs,...transferRows.filter(j=>!ids.has(j.id))];
   $('nasBatchStatus').textContent='已提交 '+result.jobs.length+' 项，跳过 '+result.skipped.length+' 项。后台继续处理，可关闭窗口并在传输任务中查看进度。';
   $('nasBatchList').innerHTML=cleanupSkippedList(result.skipped);$('nasBatchConfirm').textContent='已提交';$('nasBatchCancel').textContent='关闭';refreshTransferViews();
  }catch(e){$('nasBatchStatus').textContent='提交结果未确认：'+e.message+'。请查看传输任务后重新预览。'}
- finally{nasBatchBusy=false;nasBatchItems=[];$('nasBatchReconcile').disabled=false}
+ finally{nasBatchBusy=false;nasBatchItems=[];$('nasBatchReconcile').disabled=false;$('nasBatchTarget').disabled=false}
 };
 function previewGrus(b){
  const dialog=$('grusUploadDialog');
@@ -1016,7 +1019,7 @@ function taskIdentity(g){
 function taskRow(g,peak){
  const id=taskIdentity(g),full=groupLabel(g);
  const name='<span>'+esc(id.title)+'</span>'+(id.code?'<code title="'+attr('数据集：'+id.codeHint)+'">'+esc(id.code)+'</code>':'');
- const origin=(label,n)=>n?'<span class="task-source '+label.toLowerCase()+'"><i></i>'+storeLabel(label)+'<b>'+n+'</b></span>':'';
+ const origin=(label,n)=>n?'<span class="task-source '+(label.startsWith('NAS')?'nas':label.toLowerCase())+'"><i></i>'+storeLabel(label)+'<b>'+n+'</b></span>':'';
  const known=g.unmeasured<g.count;
  const size=known?fmt(g.bytes):'待统计';
  const fill=known?'<i style="width:'+Math.min(100,100*g.bytes/peak)+'%"></i>':'';
@@ -1059,7 +1062,7 @@ function checkpointLocations(c){
  for(const dest of ['NAS','NAS-Orion','Grus','Tianji','AGX']){
   const job=transferRows.find(t=>t.source===c.path&&t.action!=='remove'&&uploadTarget(t)===dest);
   const copy=dest==='NAS'?nasCopy:dest==='NAS-Orion'?c.copies.find(x=>x.store===dest):c[dest.toLowerCase()];
-  const stored=!!copy?.verified&&(dest!=='NAS'||!local||copy.source===c.path);
+  const stored=!!copy?.verified&&(!dest.startsWith('NAS')||!local||copy.source===c.path);
   const cap=c.uploadCapabilities?.[dest];
   const allowed=!!cap?.allowed;
   const reason=cap?.reason||(!c.present?'本地副本已清理':'正在核对上传条件');
@@ -1067,7 +1070,7 @@ function checkpointLocations(c){
   const grusAttrs=dest==='Grus'?'data-grus-task="'+attr(c.grusTask||'')+'" ':'';
   const attributes=grusAttrs+'data-destination="'+dest+'" data-stored-path="'+attr(path)+'"'+(stored?' data-stored':'')+
    (copy?.previouslyVerified?' data-prior-check':'')+(copy&&!stored?' data-unverified':'')+(allowed?'':' data-readonly')+' disabled';
-  const hint=dest==='NAS'?(stored?'完整副本已校验':'完整 checkpoint 副本'):(cap?.note||'上传权重文件');
+  const hint=dest.startsWith('NAS')?(stored?'完整副本已校验':'完整 checkpoint 副本'):(cap?.note||'上传权重文件');
   const others=(dest.startsWith('NAS')?c.copies.filter(x=>(x.store||'NAS')===dest):c[dest.toLowerCase()+'Copies']||[]).filter(x=>x.destination!==path);
   targets+='<span class="ck-target">'+button('upload',c.path,'上传到 '+storeLabel(dest),'ck-destination',attributes+' title="'+attr(allowed?hint:reason)+'"')+checkpointCopyIcon(dest,path||(dest==='NAS'?job?.destination:''))+
    (!allowed&&!stored&&!job?'<small class="ck-unavailable" title="'+attr(reason)+'">'+esc(reason)+'</small>':cap?.payload==='archive'||copy?.payloadMode==='archive'?'<small title="原样复制训练文件，不做格式转换；推理兼容性未验证">原始训练格式</small>':'')+(copy?'<small>'+fmt(copy.bytes)+'</small>':'')+others.map(x=>checkpointCopyIcon(dest,x.destination)+'<small>'+fmt(x.bytes)+'</small>').join('')+'</span>';
@@ -1358,7 +1361,7 @@ function setMeterOpen(toggle,panel,open){
  panel.closest('.meter-fold').inert=!open;
 }
 function nodeMeter(label,unit,total,used,free,detail,name){
- const kind=label.toLowerCase(),open=(kind==='gpu'?expandedGpus:expandedCpus).has(name);
+ const kind=(label.startsWith('NAS')?'nas':label.toLowerCase()),open=(kind==='gpu'?expandedGpus:expandedCpus).has(name);
  const known=Number.isFinite(used)&&Number.isFinite(total)&&total>0;
  const width=known?Math.max(0,Math.min(100,used/total*100)):0;
  return '<div class="node-meter '+(label==='CPU'?'cpu-meter':'gpu-meter')+'">'+

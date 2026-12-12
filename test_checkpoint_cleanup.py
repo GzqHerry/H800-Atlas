@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import nas
+import nas_orion
 import server
 
 
@@ -26,6 +27,7 @@ class CleanupTests(unittest.TestCase):
         self.copies=[dict(source=str(self.source),destination=str(self.dest),verified=True,updated=1,bytes=25)]
         self.groups={self.source.parent:{self.source.name:25}}
         self.stack=ExitStack();self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(nas_orion,'remote',return_value=[]))
         for obj,name,value in [(nas,'enabled',True),(nas,'remote',self.copies),(nas,'job_list',[]),
                                (server,'checkpoint_groups',self.groups)]:
             self.stack.enter_context(patch.object(obj,name,return_value=value))

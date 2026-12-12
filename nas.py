@@ -51,10 +51,19 @@ def legacy_copies():
 
 
 def stores():
+    import nas_orion
     roots=sorted({r['destination'].split('/checkpoints/')[0] for r in legacy_copies() if '/checkpoints/' in r['destination']})
     return {'NAS':dict(label='NAS · datasets',root=NAS_ROOT,available=enabled(),note='' if enabled() else unavailable_note()),
             'NAS-Orion':dict(label='NAS · Orion',host='172.30.80.1',root=' · '.join(roots) or '/mnt/orion/data/public',
-                             available=False,note='待连接核验；历史上传记录保留，暂不作为本地清理依据')}
+                             **nas_orion.status())}
+
+
+def copies(**params):
+    rows=remote('checkpoints',**params) if enabled() else []
+    import nas_orion
+    try:old=nas_orion.remote('checkpoints',**params)
+    except (OSError,ValueError,subprocess.SubprocessError):old=legacy_copies()
+    return rows+old
 
 REMOTE = """
 import json, os, re, shutil, sys, time
@@ -78,9 +87,12 @@ if q['action'] in ('checkpoints','checkpoint-metrics'):
         if not src.is_absolute() or '..' in src.parts or not (p.is_dir() or p.is_file()) or p.resolve()!=p:return
         # An in-progress archive can create the full directory tree before copying files.
         if not metrics and p.is_dir() and not any(files for _,_,files in os.walk(p,followlinks=False)):return
+        if q.get('requireProof'):verified=verified and (str(src),str(p)) in {(c['source'],c['destination']) for c in q.get('registeredCopies',[])}
+        if metrics and not verified:return
         rows.append(dict(source=str(src),destination=str(p),bytes=size,verified=bool(verified),store='NAS',sourceSignature=source_signature,updated=int(p.stat().st_mtime)))
     # Per-user archive directories prevent collisions without binding the shared root to one user.
     archives=[root/'checkpoints', *root.glob('atlas-checkpoints-*')]
+    archives.extend(Path(p)/'checkpoints' for p in q.get('legacyRoots',[]) if root in Path(p).parents and Path(p).resolve()==Path(p))
     for manifest in (m for archive in archives for m in archive.glob('*/*/*/.atlas-checkpoint.json')):
         if manifest.parent.name.startswith('.') or not re.fullmatch('[a-f0-9]{24}',manifest.parent.name):continue
         data=receipt(manifest)
@@ -194,7 +206,11 @@ else:
     print(json.dumps(dict(done=(final/'.atlas-checkpoint.json').is_file(),stage=str(stage/checkpoint),final=str(final/checkpoint))))
 """
 
-def remote(action, **params):
+def remote(action, store='NAS', **params):
+    if store=='NAS-Orion':
+        import nas_orion
+        return nas_orion.remote(action,**params)
+    if store!='NAS':raise ValueError('未知 NAS 目标')
     if not enabled():raise OSError(unavailable_note())
     if action in ('checkpoints','checkpoint-metrics'):
         import nas_reconcile
@@ -250,7 +266,7 @@ def enqueue(checkpoint, action='upload', job_id=None, failed_relays=()):
                     j.update(state='失败',error='上传进程已退出，可重新上传');write_job(j)
                     continue
             previous=j.get('action','upload')
-            if action==previous:
+            if action==previous and checkpoint.get('nasStore','NAS')==j.get('meta',{}).get('nasStore','NAS'):
                 if action=='upload-grus' and checkpoint.get('grusTask')!=j['meta'].get('grusTask'):
                     raise ValueError('该 checkpoint 正在上传到另一个 Grus 任务目录')
                 return j
@@ -278,7 +294,7 @@ def enqueue_nas_batch(checkpoints,action='upload'):
         for meta in checkpoints:
             existing=active.get(meta['resolved'])
             if existing:
-                if existing.get('action')==action:jobs.append(existing)
+                if existing.get('action')==action and existing.get('meta',{}).get('nasStore','NAS')==meta.get('nasStore','NAS'):jobs.append(existing)
                 else:skipped.append(dict(path=meta['path'],reason='已有上传、核验或清理任务'))
                 continue
             job=dict(id=uuid.uuid4().hex,host=os.uname().nodename.lower(),source=meta['path'],meta=meta,
@@ -371,7 +387,7 @@ def cleanup_identity(path):
 
 
 def remove_verified_copy(path, job, update):
-    candidates=[c for c in remote('checkpoints') if c['source']==job['source'] and c['verified']]
+    candidates=[c for c in copies() if c['source']==job['source'] and c['verified']]
     if not candidates:raise ValueError('未找到该 checkpoint 的已校验 NAS 副本')
     if path.is_symlink() or path.is_mount() or path!=Path(job['meta']['resolved']) or path.stat().st_uid!=os.getuid():
         raise ValueError('本地目录归属或路径已改变')
@@ -383,6 +399,10 @@ def remove_verified_copy(path, job, update):
     if not size:raise ValueError('本地 checkpoint 为空，请检查目录')
     for copy in sorted(candidates,key=lambda c:-c['updated']):
         destination=copy['destination']
+        if copy.get('store')=='NAS-Orion':
+            import nas_orion
+            nas_orion.verify(path,destination,update)
+            break
         dest=Path(destination_path(destination))
         if dest.is_file()!=is_file or (not is_file and not dest.is_dir()):continue
         suffix='' if is_file else '/'
@@ -435,6 +455,8 @@ def worker(jid):
     try:
         # Keep the NAS lock name compatible with already running workers.
         target={'upload-grus':'grus','upload-tianji':'tianji','upload-agx':'agx'}.get(job.get('action'),'nas')
+        store=job.get('meta',{}).get('nasStore','NAS')
+        if target=='nas' and store=='NAS-Orion':target='orion'
         lock_name='transfer.lock' if target=='nas' else 'transfer-'+target+'.lock'
         source_key=hashlib.sha256(os.fsencode(job['meta']['resolved'])).hexdigest()
         with (JOBS/lock_name).open('a+') as lock, (JOBS/('source-'+source_key+'.lock')).open('a+') as source_lock:
@@ -454,7 +476,9 @@ def worker(jid):
                 return
             if job.get('action')=='verify-nas':
                 import nas_reconcile
-                proof=nas_reconcile.verify(path,job['meta']['destination'],update)
+                import nas_orion
+                verify=nas_orion.verify if store=='NAS-Orion' else nas_reconcile.verify
+                proof=verify(path,job['meta']['destination'],update)
                 update('完成',percent=100,bytes=proof['bytes'],destination=proof['destination'],verified=True)
                 return
             if job['meta'].get('uploadIdentity') and cleanup_identity(path)!=job['meta']['uploadIdentity']:
@@ -464,10 +488,13 @@ def worker(jid):
             title=re.sub(r'[^A-Za-z0-9_.-]+','-',group.name).strip('-.')[:72] or 'training'
             key=title+'-'+hashlib.sha256(os.fsencode(group)).hexdigest()[:12]
             args=dict(key=key,version=version,checkpoint=job['meta']['name'],artifactKind='file' if path.is_file() else 'directory')
-            target=remote('prepare',**args)
+            target=remote('prepare',store=store,**args)
             job['destination']=target['final']
             base=['rsync','-rlt','--links','--protect-args']
             def endpoints(where):
+                if store=='NAS-Orion':
+                    import nas_orion
+                    return nas_orion.endpoints(path,where)
                 suffix='/' if path.is_dir() else ''
                 return [str(path)+suffix,destination_path(where)+suffix]
             if not target['done']:
@@ -479,7 +506,10 @@ def worker(jid):
                  endpoints(target['final'] if target['done'] else target['stage']),capture_output=True,text=True,check=True)
             if check.stdout.strip() or source_signature(path)[0]!=version:raise RuntimeError('源与 NAS 校验不一致，请在源目录稳定后重试')
             if not target['done']:
-                remote('publish',meta=dict(job['meta'],bytes=size,source=str(path)),**args)
+                remote('publish',store=store,meta=dict(job['meta'],bytes=size,source=str(path)),**args)
+            if store=='NAS-Orion':
+                import nas_orion
+                nas_orion.verify(path,target['final'],update)
             update('完成',percent=100,bytes=size)
     except Exception as e:
         msg=(e.stderr or '').strip()[:250] if isinstance(e,subprocess.CalledProcessError) else str(e)[:250]

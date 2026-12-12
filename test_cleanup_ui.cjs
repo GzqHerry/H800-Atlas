@@ -10,7 +10,7 @@ const $=id=>{
 };
 const item={path:'/workspace/alice/run/policy.pt',destination:'/nfs/datasets/backup/policy.pt',identity:'a'.repeat(64),bytes:100};
 let preview={items:[item],skipped:[],user:'alice'},submitted=[];
-const ctx={$,api:async()=>preview,esc:String,fmt:String,transferRows:[],transferRevision:0,
+const ctx={$,api:async()=>preview,esc:String,fmt:String,storeLabel:String,transferRows:[],transferRevision:0,
  atlasFetch:async(url,args)=>{submitted.push({url,args});return {ok:true,status:202,json:async()=>({jobs:[{id:'job',source:item.path,action:'remove',state:'等待复核'}],skipped:[]})}},
  refreshTransferViews:()=>{},loginPage:()=>{throw Error('Unexpected login')}};
 vm.createContext(ctx);
@@ -41,5 +41,7 @@ vm.runInContext(page.slice(page.indexOf('let bulkCleanupItems='),page.indexOf('f
  assert.deepEqual(JSON.parse(submitted[1].args.body),{mode:'upload',destination:'NAS',items:[{path:item.path,identity:item.identity}]});
  await ctx.previewNasBatch('verify');await $('nasBatchConfirm').onclick();
  assert.equal(JSON.parse(submitted[2].args.body).mode,'verify');
+ $('nasBatchTarget').value='NAS-Orion';await $('nasBatchTarget').onchange();await $('nasBatchConfirm').onclick();
+ assert.equal(JSON.parse(submitted[3].args.body).destination,'NAS-Orion');
  console.log('Bulk cleanup UI passed: preview-only opening, explicit confirmation, exact reviewed selection, duplicate guard and empty/cancelled previews.');
 })().catch(e=>{console.error(e);process.exitCode=1});

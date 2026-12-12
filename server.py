@@ -574,7 +574,7 @@ def overview():
             mounts.append(dict(name=k,label=label,path=str(p),used=u.used,total=u.total,free=u.free))
         except OSError:
             mounts.append(dict(name=k,label=label,path=str(p),used=None,total=None,free=None,note='未挂载或无法读取'))
-    return dict(mounts=mounts,stamp=int(time.time()),user=H.name,home=str(H),checkpointUploadEnabled=nas.enabled(),roots=[str(p) for p in ROOTS if p.is_dir()],host=os.uname().nodename,zone=time.strftime('%Z'))
+    return dict(mounts=mounts,stamp=int(time.time()),user=H.name,home=str(H),checkpointUploadEnabled=nas.enabled() or nas.stores()["NAS-Orion"]["available"],roots=[str(p) for p in ROOTS if p.is_dir()],host=os.uname().nodename,zone=time.strftime('%Z'))
 def training_group(path):
     return str(discovery.training_root(path))
 
@@ -704,8 +704,12 @@ def archived_checkpoint_metrics(group):
             present=[e.name for e in entries if CK_NAME.fullmatch(e.name)]
     except FileNotFoundError:
         present=[]
-    if not nas.enabled():raise OSError(nas.unavailable_note())
-    return nas.remote('checkpoint-metrics',group=str(parent),exclude=present)
+    result=nas.remote('checkpoint-metrics',group=str(parent),exclude=present) if nas.enabled() else {}
+    try:
+        other=nas.remote('checkpoint-metrics',store='NAS-Orion',group=str(parent),exclude=present)
+        for key,value in other.items():result.setdefault(key,value)
+    except (OSError,ValueError,subprocess.SubprocessError):pass
+    return result
 
 
 def checkpoint_sources(tianji_inventory=None, remote_inventories=None, relay_available=False):
@@ -724,11 +728,10 @@ def checkpoint_sources(tianji_inventory=None, remote_inventories=None, relay_ava
             except OSError:pass
     note=''
     try:
-        if nas.enabled():copies=nas.remote('checkpoints',identities=True)
-        else:copies=[];note=nas.unavailable_note()
+        copies=nas.copies(identities=True)
     except (OSError,ValueError,subprocess.SubprocessError):
         copies=[];note='NAS 暂时无法读取'
-    copies+=nas.legacy_copies()
+    nas_stores=nas.stores()
     for c in copies:
         path=Path(c['source'])
         if not any(r in path.parents or r.resolve() in path.parents for r in ROOTS) and str(path) not in discovered:continue
@@ -756,7 +759,9 @@ def checkpoint_sources(tianji_inventory=None, remote_inventories=None, relay_ava
         nas_ok=nas.enabled() and os.access(parent,os.W_OK|os.X_OK)
         capabilities={'NAS':dict(allowed=local and nas_ok, reason='' if local and nas_ok else
                       '此文件已位于 NAS' if present and not local else '本地副本已清理' if not present else 'NAS 未挂载或当前账号无写入权限')}
-        capabilities['NAS-Orion']=dict(allowed=False,reason='旧 NAS 待连接核验，暂不可上传')
+        orion=nas_stores['NAS-Orion']
+        orion_ok=local and orion['available'] and orion.get('writable',False)
+        capabilities['NAS-Orion']=dict(allowed=orion_ok,reason='' if orion_ok else orion.get('note') or '没有本地副本或目标目录不可写')
         for target in grus.TARGETS:
             status=inventories.get(target,{'unavailable':True})
             cap=grus.capability(path,target) if present else dict(allowed=False,reason='本地副本已清理')
@@ -793,7 +798,7 @@ def checkpoint_sources(tianji_inventory=None, remote_inventories=None, relay_ava
             identity=task_metadata.merge(identity,copy['identity'])
         identities[group]=identity
     import nas_reconcile
-    return dict(items=list(rows.values()),pending=pending,note=note,nasStores=nas.stores(),nasRevision=nas_reconcile.revision(),identities=identities,discovery=scan['coverage'],discoveryStamp=scan['stamp'],discoveryRevision=scan.get('revision'))
+    return dict(items=list(rows.values()),pending=pending,note=note,nasStores=nas_stores,nasRevision=nas_reconcile.revision(),identities=identities,discovery=scan['coverage'],discoveryStamp=scan['stamp'],discoveryRevision=scan.get('revision'))
 
 
 def checkpoint_discovery_status():
@@ -802,9 +807,8 @@ def checkpoint_discovery_status():
     return dict(coverage=scan['coverage'],stamp=scan['stamp'],revision=scan.get('revision'),nasRevision=nas_reconcile.revision())
 
 def cleanup_preview():
-    if not nas.enabled():raise ValueError(nas.unavailable_note())
     copies={}
-    for copy in nas.remote('checkpoints'):
+    for copy in nas.copies():
         if copy.get('verified'):copies.setdefault(copy['source'],[]).append(copy)
     active={j.get('meta',{}).get('resolved',j['source']) for j in nas.job_list() if j['state'] not in ('完成','失败')}
     items=[];skipped=[];seen=set()
@@ -823,7 +827,7 @@ def cleanup_preview():
                 seen.add(str(source))
                 copy=max(copies[str(path)],key=lambda c:c['updated'])
                 items.append(dict(path=str(path),resolved=str(source),identity=nas.cleanup_identity(source),
-                                  bytes=copy.get('bytes'),destination=copy['destination']))
+                                  bytes=copy.get('bytes'),destination=copy['destination'],store=copy.get('store','NAS')))
             except (OSError,ValueError) as exc:
                 skipped.append(dict(path=str(path),reason=str(exc)))
     # Nested registered artifacts must never be deleted twice or implicitly by their parent.
@@ -867,13 +871,17 @@ def cleanup_submit(body):
     return dict(jobs=result['jobs'],skipped=skipped+result['skipped'])
 
 
-def nas_batch_preview(mode='upload'):
+def nas_batch_preview(mode='upload',store='NAS'):
     if mode not in ('upload','verify'):raise ValueError('无效 NAS 操作')
-    if not nas.enabled():raise ValueError(nas.unavailable_note())
+    stores=nas.stores()
+    if store not in stores:raise ValueError('未知 NAS 目标')
+    if not stores[store]['available']:raise ValueError(stores[store]['note'])
     import nas_reconcile
-    copies=nas.remote('checkpoints')
+    copies=nas.remote('checkpoints',store=store)
     scan=discovery.snapshot(H)
     candidates={c['source']:c for c in nas_reconcile.candidates(H,scan['items'])} if mode=='verify' else {}
+    if mode=='verify' and store=='NAS-Orion':
+        candidates={c['source']:dict(c,evidence='Orion 来源归档记录') for c in copies}
     active={j.get('meta',{}).get('resolved',j['source']) for j in nas.job_list() if j['state'] not in ('完成','失败')}
     active.update(p for j in nas.job_list() if j['state'] not in ('完成','失败') for p in j.get('meta',{}).get('auditSources',[]))
     items=[];skipped=[];seen=set()
@@ -890,7 +898,7 @@ def nas_batch_preview(mode='upload'):
                 identity=nas.cleanup_identity(source)
                 signature,size=nas.source_signature(source,cleanup=True)
                 if any(c['source']==str(path) and c.get('verified') and (c.get('sourceIdentity')==identity or c.get('sourceSignature')==signature) for c in copies):
-                    raise ValueError('已有与当前来源匹配的已校验 NAS · datasets 备份')
+                    raise ValueError('已有与当前来源匹配的已校验 '+stores[store]['label']+' 备份')
                 item=dict(path=str(path),resolved=str(source),identity=identity,bytes=size)
                 if mode=='verify':item.update(destination=candidates[str(path)]['destination'],evidence=candidates[str(path)]['evidence'])
                 items.append(item)
@@ -901,16 +909,17 @@ def nas_batch_preview(mode='upload'):
         if any(Path(item['resolved']) in p.parents for p in paths):
             skipped.append(dict(path=item['path'],reason='包含已单独登记的 checkpoint，避免重复备份整个训练目录'))
         else:leaves.append(item)
-    return dict(items=leaves,skipped=skipped,user=H.name,mode=mode,destination='NAS',root=nas.NAS_ROOT,
-                bytes=sum(c['bytes'] for c in leaves),nasStores=nas.stores())
+    return dict(items=leaves,skipped=skipped,user=H.name,mode=mode,destination=store,root=stores[store]['root'],
+                bytes=sum(c['bytes'] for c in leaves),nasStores=stores)
 
 
 def nas_batch_submit(body):
     mode=body.get('mode','upload');selected=body.get('items')
-    if body.get('destination','NAS')!='NAS':raise ValueError('旧 NAS 待连接核验，暂不可提交')
+    store=body.get('destination','NAS')
+    if store not in ('NAS','NAS-Orion'):raise ValueError('未知 NAS 目标')
     if not isinstance(selected,list) or not 1<=len(selected)<=1000:raise ValueError('请先预览备份清单（每批最多 1000 项）')
     if any(not isinstance(c,dict) or not isinstance(c.get('path'),str) or not isinstance(c.get('identity'),str) for c in selected):raise ValueError('清单无效')
-    plan=nas_batch_preview(mode);current={c['path']:c for c in plan['items']}
+    plan=nas_batch_preview(mode,store);current={c['path']:c for c in plan['items']}
     reasons={c['path']:c['reason'] for c in plan['skipped']}
     metas=[];skipped=[];seen=set()
     for item in selected:
@@ -920,7 +929,7 @@ def nas_batch_submit(body):
         if not candidate or candidate['identity']!=item['identity']:
             skipped.append(dict(path=path,reason=reasons.get(path,'来源或备份状态已变化，请重新预览')));continue
         p=Path(path)
-        meta=dict(path=path,resolved=candidate['resolved'],group=str(p.parent),name=p.name,kind='checkpoint',uploadIdentity=candidate['identity'])
+        meta=dict(path=path,resolved=candidate['resolved'],group=str(p.parent),name=p.name,kind='checkpoint',uploadIdentity=candidate['identity'],nasStore=store)
         if mode=='verify':meta['destination']=candidate['destination']
         metas.append(meta)
     result=nas.enqueue_nas_batch(metas,'verify-nas' if mode=='verify' else 'upload') if metas else dict(jobs=[],skipped=[])
@@ -954,12 +963,13 @@ def route(method, target, body):
         return 200,dict(result,inventory=profile_inventory())
     if u.path=='/api/cleanup-preview' and method=='GET':return 200,cleanup_preview()
     if u.path=='/api/cleanup-submit' and method=='POST':return 202,cleanup_submit(body)
-    if u.path=='/api/nas-batch-preview' and method=='GET':return 200,nas_batch_preview(q.get('mode','upload'))
+    if u.path=='/api/nas-batch-preview' and method=='GET':return 200,nas_batch_preview(q.get('mode','upload'),q.get('destination','NAS'))
     if u.path=='/api/nas-batch-submit' and method=='POST':return 202,nas_batch_submit(body)
     if method=='POST' and u.path in ('/api/upload','/api/remove-local'):
         destination=body.get('destination','NAS') if u.path=='/api/upload' else 'NAS'
-        if destination not in ('NAS',*grus.TARGETS):return 400,{'error':'未知的上传目标'}
-        if destination=='NAS' and not nas.enabled(): raise PermissionError(nas.unavailable_note())
+        if destination not in ('NAS','NAS-Orion',*grus.TARGETS):return 400,{'error':'未知的上传目标'}
+        if u.path=='/api/upload' and destination=='NAS' and not nas.enabled(): raise PermissionError(nas.unavailable_note())
+        if destination=='NAS-Orion' and not nas.stores()['NAS-Orion']['available']:raise PermissionError(nas.stores()['NAS-Orion']['note'])
         path=Path(body.get('path',''))
         if path.name not in checkpoint_groups(H).get(path.parent,{}):
             return 400,{'error':'请选择已登记的 H800 checkpoint'}
@@ -967,7 +977,7 @@ def route(method, target, body):
         record=next((r for r in discovery.snapshot(H)['items'] if r['path']==str(path)),{})
         if not (source.is_dir() or source.is_file()) or path.is_symlink():
             return 400,{'error':'本地 checkpoint 不可用'}
-        if destination=='NAS' and discovery.storage(source)=='NAS':
+        if destination in ('NAS','NAS-Orion') and discovery.storage(source)=='NAS':
             return 409,{'error':'此 checkpoint 已位于 NAS，无需重复上传'}
         action='remove' if u.path=='/api/remove-local' else 'upload'
         if action=='remove' and discovery.storage(source)=='NAS':
@@ -976,12 +986,13 @@ def route(method, target, body):
             capability=grus.capability(source,destination)
             if not capability['allowed']:return 400,{'error':capability['reason']}
             action='upload-'+destination.lower()
-        if action=='remove' and not any(c['verified'] and c['source']==str(path) for c in nas.remote('checkpoints')):
+        if action=='remove' and not any(c['verified'] and c['source']==str(path) for c in nas.copies()):
             return 409,{'error':'未找到已校验的 NAS 副本'}
         grant=body.get('transferGrant',body.get('tianjiGrant')) if destination in grus.TARGETS else None
         if destination in grus.TARGETS and not re.fullmatch('[0-9a-f]{32}',grant or ''):
             return 403,dict(error='请通过 Atlas 登录后提交远端上传')
         meta = dict(name=path.name,group=str(path.parent),path=str(path),resolved=str(source),kind='checkpoint',artifactKind='file' if source.is_file() else 'directory')
+        if destination in ('NAS','NAS-Orion'):meta['nasStore']=destination
         if action=='remove':meta['cleanupIdentity']=nas.cleanup_identity(source)
         if destination in grus.TARGETS:
             meta.update(payloadMode=capability['payload'],format=record.get('format'),gatewayRelay=bool(body.get('gatewayRelay')))
