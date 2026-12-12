@@ -38,6 +38,24 @@ def catalog():
     if not enabled():return dict(datasets=[],enabled=False,root=NAS_ROOT,note=unavailable_note())
     return dict(remote('list'),enabled=True)
 
+
+def legacy_copies():
+    """Historical Orion jobs are evidence of an old upload, never current integrity proof."""
+    rows={}
+    for job in job_list():
+        dest=job.get('destination','')
+        if job.get('action','upload')!='upload' or job.get('state')!='完成' or not dest.startswith('/mnt/orion/data/public/'):continue
+        rows[(job['source'],dest)]=dict(source=job['source'],destination=dest,bytes=job.get('bytes'),
+            updated=job.get('updated',job['started']),store='NAS-Orion',verified=False,previouslyVerified=True)
+    return list(rows.values())
+
+
+def stores():
+    roots=sorted({r['destination'].split('/checkpoints/')[0] for r in legacy_copies() if '/checkpoints/' in r['destination']})
+    return {'NAS':dict(label='NAS · datasets',root=NAS_ROOT,available=enabled(),note='' if enabled() else unavailable_note()),
+            'NAS-Orion':dict(label='NAS · Orion',host='172.30.80.1',root=' · '.join(roots) or '/mnt/orion/data/public',
+                             available=False,note='待连接核验；历史上传记录保留，暂不作为本地清理依据')}
+
 REMOTE = """
 import json, os, re, shutil, sys, time
 from pathlib import Path
@@ -54,13 +72,13 @@ if q['action'] in ('checkpoints','checkpoint-metrics'):
             if path.resolve()!=path or path.stat().st_size>2000000:return {}
             return json.loads(path.read_text())
         except (OSError,ValueError):return {}
-    def add(src,p,size,verified):
+    def add(src,p,size,verified,source_signature=None):
         if metrics and (not verified or src.parent!=group or src.name in exclude):return
         if p.name!=src.name or p.name.startswith('.'):return
         if not src.is_absolute() or '..' in src.parts or not (p.is_dir() or p.is_file()) or p.resolve()!=p:return
         # An in-progress archive can create the full directory tree before copying files.
         if not metrics and p.is_dir() and not any(files for _,_,files in os.walk(p,followlinks=False)):return
-        rows.append(dict(source=str(src),destination=str(p),bytes=size,verified=bool(verified),updated=int(p.stat().st_mtime)))
+        rows.append(dict(source=str(src),destination=str(p),bytes=size,verified=bool(verified),store='NAS',sourceSignature=source_signature,updated=int(p.stat().st_mtime)))
     # Per-user archive directories prevent collisions without binding the shared root to one user.
     archives=[root/'checkpoints', *root.glob('atlas-checkpoints-*')]
     for manifest in (m for archive in archives for m in archive.glob('*/*/*/.atlas-checkpoint.json')):
@@ -69,7 +87,7 @@ if q['action'] in ('checkpoints','checkpoint-metrics'):
         if data.get('kind')=='checkpoint':
             src=Path(data['path'])
             if metrics and data.get('source',str(src))!=str(src):continue
-            if src.name==manifest.parents[1].name:add(src,manifest.parent/src.name,data.get('bytes'),True)
+            if src.name==manifest.parents[1].name:add(src,manifest.parent/src.name,data.get('bytes'),True,manifest.parent.name)
     for archive in root.glob('h800-*'):
         if not archive.is_dir() or archive.resolve()!=archive:continue
         inv=receipt(archive/'inventory.json').get('checkpoint_dirs',{})
@@ -87,6 +105,12 @@ if q['action'] in ('checkpoints','checkpoint-metrics'):
                     verified=True
                     break
             add(src,dest,entry[1],verified)
+    for copy in q.get('registeredCopies',[]):
+        src=Path(copy['source']);p=Path(copy['destination'])
+        if root not in p.parents:continue
+        previous=len(rows)
+        add(src,p,copy['bytes'],True)
+        if len(rows)>previous:rows[-1]['sourceIdentity']=copy.get('sourceIdentity')
     if metrics:
         result={}
         def archive_file(path):
@@ -172,6 +196,9 @@ else:
 
 def remote(action, **params):
     if not enabled():raise OSError(unavailable_note())
+    if action in ('checkpoints','checkpoint-metrics'):
+        import nas_reconcile
+        params['registeredCopies']=nas_reconcile.verified_receipts()
     script=REMOTE
     if action=='checkpoints' and params.get('identities'):
         script=Path(__file__).with_name('task_metadata.py').read_text()+'\n'+script
@@ -240,8 +267,9 @@ def enqueue(checkpoint, action='upload', job_id=None, failed_relays=()):
         write_job(job)
         return job
 
-def enqueue_cleanup_batch(checkpoints):
-    """One worker drains a batch, avoiding hundreds of checksum workers waiting on NAS."""
+def enqueue_nas_batch(checkpoints,action='upload'):
+    """One worker drains a batch, avoiding hundreds of processes waiting on NAS."""
+    if action not in ('upload','remove','verify-nas'):raise ValueError('无效 NAS 批量操作')
     JOBS.mkdir(mode=0o700,parents=True,exist_ok=True)
     jobs=[];skipped=[];created=[]
     with (JOBS/'submit.lock').open('a+') as lock:
@@ -250,27 +278,31 @@ def enqueue_cleanup_batch(checkpoints):
         for meta in checkpoints:
             existing=active.get(meta['resolved'])
             if existing:
-                if existing.get('action')=='remove':jobs.append(existing)
-                else:skipped.append(dict(path=meta['path'],reason='已有上传任务，暂不清理'))
+                if existing.get('action')==action:jobs.append(existing)
+                else:skipped.append(dict(path=meta['path'],reason='已有上传、核验或清理任务'))
                 continue
             job=dict(id=uuid.uuid4().hex,host=os.uname().nodename.lower(),source=meta['path'],meta=meta,
-                     action='remove',started=int(time.time()),state='等待复核',percent=0)
+                     action=action,started=int(time.time()),state='待传输' if action=='upload' else '等待复核',percent=0)
             active[meta['resolved']]=job;created.append(job);jobs.append(job)
         if created:
             child=None
             try:
-                child=subprocess.Popen([sys.executable,__file__,'--remove-batch',*[j['id'] for j in created]],
+                child=subprocess.Popen([sys.executable,__file__,'--remove-batch' if action=='remove' else '--nas-batch',*[j['id'] for j in created]],
                                        start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 for job in created:
                     job['pid']=child.pid;write_job(job)
             except Exception:
                 if child is not None:child.terminate();child.wait()
                 for job in created:
-                    job.update(state='失败',error='批量清理进程未能启动，请重新预览')
+                    job.update(state='失败',error='批量操作进程未能启动，请重新预览')
                     try:write_job(job)
                     except OSError:pass
                 raise
     return dict(jobs=jobs,skipped=skipped)
+
+
+def enqueue_cleanup_batch(checkpoints):
+    return enqueue_nas_batch(checkpoints,'remove')
 
 
 def source_signature(root,cleanup=False):
@@ -420,6 +452,13 @@ def worker(jid):
                 update('重新校验')
                 remove_verified_copy(path,job,update)
                 return
+            if job.get('action')=='verify-nas':
+                import nas_reconcile
+                proof=nas_reconcile.verify(path,job['meta']['destination'],update)
+                update('完成',percent=100,bytes=proof['bytes'],destination=proof['destination'],verified=True)
+                return
+            if job['meta'].get('uploadIdentity') and cleanup_identity(path)!=job['meta']['uploadIdentity']:
+                raise ValueError('来源在确认后发生变化，请重新预览备份清单')
             version,size=source_signature(path)
             group=Path(job['meta']['group'])
             title=re.sub(r'[^A-Za-z0-9_.-]+','-',group.name).strip('-.')[:72] or 'training'
@@ -448,6 +487,6 @@ def worker(jid):
 
 if __name__=='__main__':
     os.umask(0o077)
-    if sys.argv[1]=='--remove-batch':
+    if sys.argv[1] in ('--remove-batch','--nas-batch'):
         for jid in sys.argv[2:]:worker(jid)
     else:worker(sys.argv[1])

@@ -33,5 +33,13 @@ vm.runInContext(page.slice(page.indexOf('let bulkCleanupItems='),page.indexOf('f
  const pending=ctx.previewBulkCleanup();$('ckBulkDialog').close();
  resolvePreview({...preview,items:[item]});await pending;
  assert.equal($('ckBulkConfirm').disabled,true);
+ ctx.api=async()=>({items:[item],skipped:[],user:'alice',mode:'upload'});
+ await ctx.previewNasBatch('upload');assert.equal(submitted.length,1);
+ assert.equal($('nasBatchConfirm').disabled,false);
+ await $('nasBatchConfirm').onclick();
+ assert.equal(submitted.length,2);
+ assert.deepEqual(JSON.parse(submitted[1].args.body),{mode:'upload',destination:'NAS',items:[{path:item.path,identity:item.identity}]});
+ await ctx.previewNasBatch('verify');await $('nasBatchConfirm').onclick();
+ assert.equal(JSON.parse(submitted[2].args.body).mode,'verify');
  console.log('Bulk cleanup UI passed: preview-only opening, explicit confirmation, exact reviewed selection, duplicate guard and empty/cancelled previews.');
 })().catch(e=>{console.error(e);process.exitCode=1});

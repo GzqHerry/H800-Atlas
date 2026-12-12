@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const page=fs.readFileSync('dist/index.html','utf8');
 const slice=(a,b)=>page.slice(page.indexOf('function '+a),page.indexOf('function '+b));
-const ctx={ckSources:{identities:{}},ckStore:'all',overview:{checkpointUploadEnabled:true},transferRows:[],
+const ctx={ckSources:{identities:{}},ckStore:'all',overview:{checkpointUploadEnabled:true},transferRows:[],storeLabel:x=>({'NAS':'NAS · datasets','NAS-Orion':'NAS · Orion'})[x]||x,
  esc:x=>String(x??''),attr:x=>String(x??''),fmt:x=>String(x),button:(kind,path,label,cls,attrs)=>`<button data-${kind}="${path}" ${attrs||""}>${label}</button>`,checkpointProgress:()=>''};
 vm.createContext(ctx);
 vm.runInContext(slice('checkpointCopyIcon','sourceGroups')+slice('sourceGroups','groupDetailView'),ctx);
@@ -27,4 +27,11 @@ assert.match(html,/上传到 NAS/);assert.match(html,/上传到 AGX/);assert.mat
 assert.doesNotMatch(html.match(/<button[^>]*data-destination="NAS"[^>]*>/)[0],/data-readonly/);
 assert.doesNotMatch(html.match(/<button[^>]*data-destination="Grus"[^>]*>/)[0],/data-readonly/);
 assert.equal(ctx.sourceGroups([local,named])[0].count,2);
+const orion={...named,copies:[{store:'NAS-Orion',source:named.path,destination:'/mnt/orion/data/public/alice/checkpoints/old/policy.pt',bytes:100,verified:false,previouslyVerified:true}],otherLocal:[]};
+const oldGroup=ctx.sourceGroups([orion])[0];
+assert.equal(oldGroup.nas,0);assert.equal(oldGroup.orion,1);assert.equal(oldGroup.count,1);
+assert.equal(ctx.checkpointStorageLocations(orion).find(x=>x.store==='NAS-Orion').bytes,100);
+const oldMarkup=ctx.checkpointLocations(orion);
+assert.match(oldMarkup,/NAS · datasets/);assert.match(oldMarkup,/NAS · Orion/);
+assert.doesNotMatch(oldMarkup.match(/<button[^>]*data-destination="NAS"[^>]*>/)[0],/data-stored(?:\s|>)/);
 console.log('Checkpoint UI regressions passed: NAS attribution, physical-copy deduplication, logical counts and unsupported-transfer controls.');

@@ -93,9 +93,11 @@ curl --noproxy '*' -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18768/ap
 
 ### 可选：启用 NAS 权重归档
 
-NAS 使用登录用户在 H800 上的 `~/.ssh/id_ed25519` 和 `/scratch/<用户名>/nas-archive-20261112/known_hosts` 做密钥认证和主机校验。需要先在 NAS 为该公钥授权、核对主机指纹，并准备可写的个人目标目录；传输依赖两端的 `rsync`。当前 `gzqherry` 使用 `/mnt/orion/data/public/gzq`，其他账号按 `/mnt/orion/data/public/users/<用户名>` 映射。
+资源目录区分两个 NAS：`NAS · datasets` 使用共享挂载 `/nfs/datasets`；`NAS · Orion` 对应历史 SSH 归档服务器 `172.30.80.1`。两个位置的副本和上传状态分别显示。Orion 当前等待恢复可信连接，其历史上传记录仅用于定位，不作为当前完整性证明。
 
-本地 checkpoint 索引以 `~/nas-archive-20261112/inventory.json` 中已登记的训练目录为起点，再检查其中的新 checkpoint。完成配置后，在「资源目录 → Checkpoints」选择权重并点击「上传到 NAS」。出现已校验副本后，才会提供「删除 H800 本地副本」按钮；删除操作会再次比较两端内容。实现见 [NAS 模块](../nas.py)。
+“一键备份 NAS”先预览当前账号全部已登记的 H800 checkpoint，确认后由一个后台进程依次完整备份到 datasets。来源变化、已有匹配备份和已有操作会跳过。新归档按账号隔离，支持目录、分布式分片和单文件格式。
+
+已有镜像可通过“核验已有 NAS 镜像副本”恢复关联。镜像相对路径或保存的输出路径只用于寻找候选；完整文件清单及内容校验通过后，才在当前账号的 `~/.local/share/h800-atlas/nas-receipts` 保存来源对应记录。目标或来源发生变化时记录失效。“清理已备份 Checkpoints”在用户确认后再次核验完整内容，再删除 H800 副本；上传、核验均不会自动删除本地文件。实现见 [NAS 模块](../nas.py)和[副本核验模块](../nas_reconcile.py)。
 
 ## 版本更新与回退
 
