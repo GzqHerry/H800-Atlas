@@ -54,7 +54,8 @@ def stores():
     import nas_orion
     roots=sorted({r['destination'].split('/checkpoints/')[0] for r in legacy_copies() if '/checkpoints/' in r['destination']})
     return {'NAS':dict(label='NAS · datasets',root=NAS_ROOT,available=enabled(),note='' if enabled() else unavailable_note()),
-            'NAS-Orion':dict(label='NAS · Orion',host='172.30.80.1',root=' · '.join(roots) or '/mnt/orion/data/public',
+            'NAS-Orion':dict(label='NAS · Orion',host='172.30.80.1',root=nas_orion.ROOT,legacyRoots=roots,
+                             archiveRoot=nas_orion.ROOT+'/atlas-checkpoints-'+HOME.name,
                              **nas_orion.status())}
 
 
